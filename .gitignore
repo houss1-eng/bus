@@ -9,3 +9,6 @@ dist/
 .vscode/*
 !.vscode/extensions.json
 firebase-service-account*.json
+
+.vercel
+.env*

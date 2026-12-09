@@ -13,7 +13,8 @@ const json = (value) => {
   }
 };
 
-const isProd = process.env.NODE_ENV === 'production';
+// Any Vercel deployment is treated as production (rate limits, no dev-only reset links, strict secrets).
+const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
 
 export const env = {
   isProd,
