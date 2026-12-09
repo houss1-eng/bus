@@ -2,8 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PrismaClient } from '@prisma/client';
+// env.js must load before @prisma/client: Prisma reads server/.env on its own when it
+// loads, and would otherwise win over a file chosen with DOTENV_CONFIG_PATH.
 import { env } from './env.js';
+import { PrismaClient } from '@prisma/client';
 import { logger } from '../utils/logger.js';
 
 const require = createRequire(import.meta.url);
