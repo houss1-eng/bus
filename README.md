@@ -249,6 +249,49 @@ server {
 
 **7. One instance.** Live trip state, the real-time channel and the background jobs (daily trip scheduling, offline detection) run inside the server process. Run a single instance and give it more resources if needed, rather than running several copies.
 
+## Deploying on Vercel with Neon
+
+The repository also runs on [Vercel](https://vercel.com/) with a [Neon](https://neon.com/) PostgreSQL database, with no server of your own. The web app is served as static files. The API and the real-time channel run in one Vercel Function, `api/server.mjs`, which uses [Vercel's WebSocket support](https://vercel.com/docs/functions/websockets).
+
+**1. Project.** Import the GitHub repository in Vercel. `vercel.json` sets the build. Leave the framework preset on "Other" and don't set `NODE_ENV`: the build needs the development dependencies. The Node version (22) comes from `engines` in `package.json`. Fluid compute must be on, which is the default for new projects, because WebSockets require it.
+
+**2. Database.** Add Neon from the Vercel Marketplace (Storage → Neon) and connect it to the project. It sets `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct). Each deployment's build applies pending migrations over the direct connection.
+
+**3. Settings** (Settings → Environment Variables, for Production and Preview):
+
+| Variable | Value |
+|---|---|
+| `JWT_SECRET` | output of `openssl rand -hex 48`, marked Sensitive |
+| `CLIENT_URL` | the site address, e.g. `https://bus.your-school.tn` |
+| `SCHOOL_NAME`, `SCHOOL_TIMEZONE` | your school |
+| `DEMO_MODE`, `SEED_ON_EMPTY` | `false` |
+| `RUN_MIGRATIONS` | `false` (the build already applied them) |
+
+SMTP and Firebase settings are the same as for any other deployment. Redeploy after changing a variable.
+
+**4. First administrator.** From the repository folder on your computer, pull the production settings into a file. Git ignores `*.env` files:
+
+```bash
+vercel env pull neon.env --environment=production
+```
+
+Delete every line except `DATABASE_URL=` and `DATABASE_URL_UNPOOLED=`. The other values, such as `VERCEL`, switch on production checks this command doesn't need. Then point the command at the file with an absolute path:
+
+```bash
+DOTENV_CONFIG_PATH="$PWD/neon.env" npm run create-admin -- --email it@your-school.tn --name "Full Name"
+```
+
+In PowerShell, set it first with `$env:DOTENV_CONFIG_PATH="$PWD\neon.env"`. Delete `neon.env` when you're done.
+
+**Differences from a single server:**
+
+- **Several instances.** Vercel may run several copies of the function. They share real-time events through PostgreSQL (the Socket.IO PostgreSQL adapter, over the direct connection). Live trip state is read from the database, and the daily trip schedule is created under a database lock.
+- **WebSocket only.** Without sticky sessions, the real-time channel can't fall back to HTTP long-polling. Networks that block WebSockets can't receive live updates.
+- **Reconnects.** A connection closes when the function reaches its maximum duration (300 seconds on the Hobby plan). Clients reconnect on their own and reload the current position.
+- **Background checks.** The GPS-offline check runs inside function instances that are alive. A driver sharing GPS keeps an instance alive, so it runs during trips. Daily trips are also created when a driver opens the app.
+- **Rate limits** are counted per instance, so they are looser than on a single server.
+- **Map tiles.** `vercel.json` sets the security headers for the whole site. If you change `MAP_TILE_URL`, add the tile server to `img-src` in its Content-Security-Policy.
+
 ## Security and child safety
 
 - Passwords are hashed with bcrypt. Sign-in tokens (JWT) last 12 hours, or 30 days with "Remember me", and stop working when the password changes or the user signs out of all devices.

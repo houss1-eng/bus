@@ -19,7 +19,13 @@ export async function checkStaleBuses() {
     if (!bus || bus.status === 'offline') continue;
     const reference = Math.max(bus.lastGpsUpdate?.getTime() ?? 0, trip.startTime?.getTime() ?? 0);
     if (reference < cutoff) {
-      await prisma.bus.update({ where: { id: bus.id }, data: { status: 'offline' } });
+      // Conditional so that, with several server instances, only one announces it, and
+      // never after a GPS update that arrived in the meantime.
+      const { count } = await prisma.bus.updateMany({
+        where: { id: bus.id, status: { not: 'offline' }, lastGpsUpdate: bus.lastGpsUpdate },
+        data: { status: 'offline' },
+      });
+      if (count === 0) continue;
       markTripOffline(trip.id);
       emitToBus(bus.id, 'bus:status', { busId: bus.id, status: 'offline', lastGpsUpdate: bus.lastGpsUpdate });
       logger.warn(`Bus ${bus.id} marked offline (no GPS for ${env.gps.staleAfterSec}s)`);
