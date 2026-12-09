@@ -38,7 +38,7 @@ router.get('/overview', async (req, res) => {
     route,
     students,
     todayTrips,
-    activeTrip: activeTrip && { ...activeTrip, snapshot: getLiveSnapshot(activeTrip.id) },
+    activeTrip: activeTrip && { ...activeTrip, snapshot: await getLiveSnapshot(activeTrip.id) },
     statuses,
     plans: route ? { morning: publicPlan(buildPlan(route, 'morning')), afternoon: publicPlan(buildPlan(route, 'afternoon')) } : null,
   });

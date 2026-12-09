@@ -20,16 +20,51 @@ export async function canViewBus(user, busId) {
   return false;
 }
 
+/** Socket.IO lives under /api so that it is served by the same function as the API on Vercel. */
+export const SOCKET_PATH = '/api/socket.io';
+// Long-polling needs every request of a session to reach the same process, which a serverless
+// host does not guarantee: there, WebSocket only.
+export const SOCKET_TRANSPORTS = env.serverless ? ['websocket'] : ['polling', 'websocket'];
+
+/**
+ * Serverless instances share rooms and broadcasts through PostgreSQL LISTEN/NOTIFY, so a
+ * position received by one instance reaches parents connected to another.
+ */
+async function attachPostgresAdapter(io) {
+  if (!env.directDatabaseUrl) {
+    logger.warn('No DATABASE_URL_UNPOOLED: real-time events will not reach other server instances.');
+    return;
+  }
+  const [{ createAdapter }, { default: pg }] = await Promise.all([import('@socket.io/postgres-adapter'), import('pg')]);
+  const pool = new pg.Pool({ connectionString: env.directDatabaseUrl, max: 3 });
+  pool.on('error', (err) => logger.warn(`Socket.IO adapter database error: ${err.message}`));
+  try {
+    await pool.query(
+      'CREATE TABLE IF NOT EXISTS socket_io_attachments (id bigserial UNIQUE, created_at timestamptz DEFAULT NOW(), payload bytea)',
+    );
+  } catch (err) {
+    // Two instances starting together can race on IF NOT EXISTS: the table then exists anyway.
+    if (!['23505', '42P07'].includes(err.code)) throw err;
+  }
+  io.adapter(createAdapter(pool));
+}
+
 export function initSocket(httpServer) {
   const io = new Server(httpServer, {
+    path: SOCKET_PATH,
+    transports: SOCKET_TRANSPORTS,
     cors: { origin: env.clientUrls, credentials: true },
     pingInterval: 20000,
     pingTimeout: 20000,
   });
+  if (env.serverless) {
+    io.adapterReady = attachPostgresAdapter(io).catch((err) => logger.error(`Socket.IO adapter failed: ${err.message}`));
+  }
 
   // Every socket must present a valid JWT – no anonymous access to locations.
   io.use(async (socket, next) => {
     try {
+      await io.adapterReady;
       const token = socket.handshake.auth?.token;
       if (!token) return next(new Error('unauthorized'));
       socket.data.user = await verifyToken(token);
@@ -74,6 +109,6 @@ export function initSocket(httpServer) {
     if (err.message !== 'unauthorized') logger.warn(`Socket connection error: ${err.message}`);
   });
 
-  setIO(io);
+  setIO(io, io.adapterReady);
   return io;
 }

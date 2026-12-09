@@ -78,6 +78,7 @@ router.get('/live', async (_req, res) => {
   });
   const active = buses.flatMap((b) => b.trips);
   const counts = await tripCounts(active.map((t) => t.id));
+  const snapshots = new Map(await Promise.all(active.map(async (t) => [t.id, await getLiveSnapshot(t.id)])));
   res.json({
     buses: buses.map(({ trips, route, ...bus }) => {
       const trip = trips[0] ?? null;
@@ -98,7 +99,7 @@ router.get('/live', async (_req, res) => {
           ...trip,
           route: undefined,
           counts: counts.get(trip.id) ?? { total: 0, pickedUp: 0, absent: 0, droppedOff: 0 },
-          snapshot: getLiveSnapshot(trip.id),
+          snapshot: snapshots.get(trip.id) ?? null,
         },
       };
     }),

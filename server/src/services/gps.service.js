@@ -38,9 +38,27 @@ function enqueue(key, fn) {
 const tripDelay = (trip) =>
   trip.delayMinutes ? { minutes: trip.delayMinutes, reason: trip.delayReason, reportedAt: trip.delayReportedAt } : null;
 
+/**
+ * On a serverless host several instances can process the same trip, so a cached state is
+ * only reused while it still matches the database (same last position and delay report).
+ */
+async function cachedStateIsCurrent(id, state) {
+  if (!env.serverless) return true;
+  const row = await prisma.trip.findUnique({ where: { id }, select: { status: true, lastLocation: true, delayReportedAt: true } });
+  if (!row || row.status !== 'in_progress') return false;
+  const dbLast = row.lastLocation?.timestamp ? new Date(row.lastLocation.timestamp).getTime() : null;
+  const cachedLast = state.last?.ts ?? null;
+  const dbDelay = row.delayReportedAt?.getTime() ?? null;
+  const cachedDelay = state.delay?.reportedAt ? new Date(state.delay.reportedAt).getTime() : null;
+  return dbLast === cachedLast && dbDelay === cachedDelay;
+}
+
 export async function getTripState(tripId) {
   const id = String(tripId);
-  if (states.has(id)) return states.get(id);
+  if (states.has(id)) {
+    if (await cachedStateIsCurrent(id, states.get(id))) return states.get(id);
+    states.delete(id);
+  }
   const trip = await prisma.trip.findUnique({ where: { id }, include: { route: { include: stopsInclude } } });
   if (!trip || trip.status !== 'in_progress' || !trip.route || !trip.busId) return null;
   const last = trip.lastLocation;
@@ -70,7 +88,30 @@ export async function getTripState(tripId) {
 }
 
 export const dropTripState = (tripId) => states.delete(String(tripId));
-export const getLiveSnapshot = (tripId) => states.get(String(tripId))?.lastPayload ?? null;
+/**
+ * The latest live payload of a running trip, as broadcast to viewers. Rebuilt from the
+ * database when this process has not handled the trip's last position itself.
+ */
+export async function getLiveSnapshot(tripId) {
+  const cached = states.get(String(tripId))?.lastPayload;
+  if (cached && !env.serverless) return cached;
+  const state = await getTripState(tripId).catch(() => null);
+  if (!state) return null;
+  if (state.lastPayload) return state.lastPayload;
+  if (!state.last) return null;
+  const { lat, lng, heading, speed, accuracy, ts } = state.last;
+  return {
+    busId: state.busId,
+    tripId: state.tripId,
+    routeId: state.routeId,
+    direction: state.direction,
+    mode: state.mode,
+    busStatus: state.busStatus,
+    offRoute: state.offRoute,
+    location: { lat, lng, heading, speed, accuracy, timestamp: new Date(ts).toISOString() },
+    progress: computeProgress(state.plan, state, Date.now()),
+  };
+}
 
 export function setTripDelay(tripId, delay) {
   const state = states.get(String(tripId));

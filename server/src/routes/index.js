@@ -33,6 +33,8 @@ router.get('/config', (_req, res) => {
     demoMode: env.demoMode,
     gps: { staleAfterSec: env.gps.staleAfterSec, approachMinutes: env.gps.approachMinutes },
     map: { tileUrl: env.map.tileUrl, attribution: env.map.attribution },
+    // Serverless hosts only keep WebSocket sessions on one instance; long-polling needs a single server.
+    realtime: { transports: env.serverless ? ['websocket'] : ['websocket', 'polling'] },
     push: { enabled: pushReady, webConfig: pushReady ? env.firebase.webConfig : null, vapidKey: pushReady ? env.firebase.vapidKey : null },
     email: emailConfigured(),
   });

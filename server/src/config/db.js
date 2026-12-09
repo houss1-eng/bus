@@ -57,7 +57,8 @@ export function runMigrations() {
   const cli = require.resolve('prisma/build/index.js');
   const result = spawnSync(process.execPath, [cli, 'migrate', 'deploy'], {
     cwd: serverRoot,
-    env: { ...process.env, DATABASE_URL: env.databaseUrl },
+    // Migrations need a direct connection (a transaction pooler cannot hold their advisory lock).
+    env: { ...process.env, DATABASE_URL: env.directDatabaseUrl || env.databaseUrl },
     encoding: 'utf8',
   });
   if (result.status !== 0) {

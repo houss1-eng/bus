@@ -282,6 +282,7 @@ export interface AppConfig {
   demoMode: boolean;
   gps: { staleAfterSec: number; approachMinutes: number };
   map: { tileUrl: string; attribution: string };
+  realtime: { transports: ('websocket' | 'polling')[] };
   push: { enabled: boolean; webConfig: Record<string, string> | null; vapidKey: string | null };
   email: boolean;
 }

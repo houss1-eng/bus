@@ -8,34 +8,43 @@
  *  - admins         every administrator socket
  */
 let io = null;
+// Resolves once the server can broadcast to every instance (serverless: after the adapter is attached).
+let ready = Promise.resolve();
 
-export const setIO = (server) => {
+export const setIO = (server, whenReady) => {
   io = server;
+  ready = whenReady ?? Promise.resolve();
 };
 
+/** Runs `fn` once broadcasting is ready; events keep their order. */
+function withIO(fn) {
+  if (!io) return;
+  const server = io;
+  ready.then(() => fn(server));
+}
+
 export function emitToUsers(userIds, event, payload) {
-  if (!io || !userIds?.length) return;
+  if (!userIds?.length) return;
   const rooms = [...new Set(userIds.map((id) => `user:${id}`))];
-  io.to(rooms).emit(event, payload);
+  withIO((s) => s.to(rooms).emit(event, payload));
 }
 
 /** Emits to everyone watching a bus (and admins, de-duplicated by Socket.IO). */
 export function emitToBus(busId, event, payload, { includeAdmins = true } = {}) {
-  if (!io) return;
   const rooms = [`bus:${busId}`];
   if (includeAdmins) rooms.push('admins');
-  io.to(rooms).emit(event, payload);
+  withIO((s) => s.to(rooms).emit(event, payload));
 }
 
 export function emitToAdmins(event, payload) {
-  io?.to('admins').emit(event, payload);
+  withIO((s) => s.to('admins').emit(event, payload));
 }
 
 export function disconnectUser(userId) {
-  io?.in(`user:${userId}`).disconnectSockets(true);
+  withIO((s) => s.in(`user:${userId}`).disconnectSockets(true));
 }
 
 /** Removes every socket of a user from a bus room (e.g. after a child is moved to another bus). */
 export function leaveBusRoom(userId, busId) {
-  io?.in(`user:${userId}`).socketsLeave(`bus:${busId}`);
+  withIO((s) => s.in(`user:${userId}`).socketsLeave(`bus:${busId}`));
 }

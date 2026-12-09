@@ -13,6 +13,7 @@ const DEFAULT_CONFIG: AppConfig = {
     tileUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   },
+  realtime: { transports: ['websocket', 'polling'] },
   push: { enabled: false, webConfig: null, vapidKey: null },
   email: false,
 };
@@ -27,7 +28,15 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     retry: (count) => count < 30,
     retryDelay: 2000,
   });
-  return <ConfigContext.Provider value={data ?? DEFAULT_CONFIG}>{children}</ConfigContext.Provider>;
+  return (
+    <ConfigLoadedContext.Provider value={Boolean(data)}>
+      <ConfigContext.Provider value={data ?? DEFAULT_CONFIG}>{children}</ConfigContext.Provider>
+    </ConfigLoadedContext.Provider>
+  );
 }
 
+const ConfigLoadedContext = createContext(false);
+
 export const useConfig = () => useContext(ConfigContext);
+/** True once the server's configuration has arrived (until then useConfig returns defaults). */
+export const useConfigLoaded = () => useContext(ConfigLoadedContext);

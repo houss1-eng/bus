@@ -37,8 +37,20 @@ export function emitTripUpdate(trip) {
 }
 
 /** Creates the day's morning & afternoon trips for every route that has a bus and a driver. */
-export async function ensureTripsForDate(key = dateKey()) {
-  const routes = await prisma.route.findMany({
+export function ensureTripsForDate(key = dateKey()) {
+  // A transaction-scoped advisory lock: several server instances (serverless) may run this
+  // at the same moment, and only one of them may create the day's trips.
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(4207311)`;
+      return createTripsForDate(tx, key);
+    },
+    { timeout: 30000, maxWait: 30000 },
+  );
+}
+
+async function createTripsForDate(tx, key) {
+  const routes = await tx.route.findMany({
     where: { isActive: true, assignedBusId: { not: null } },
     include: { assignedBus: true, _count: { select: { students: { where: { isActive: true } } } } },
   });
@@ -47,12 +59,12 @@ export async function ensureTripsForDate(key = dateKey()) {
     const bus = route.assignedBus;
     if (!bus?.driverId || bus.status === 'maintenance') continue;
     for (const direction of ['morning', 'afternoon']) {
-      const exists = await prisma.trip.findFirst({
+      const exists = await tx.trip.findFirst({
         where: { routeId: route.id, scheduledDate: key, direction, kind: 'scheduled' },
         select: { id: true },
       });
       if (exists) continue;
-      await prisma.trip.create({
+      await tx.trip.create({
         data: {
           routeId: route.id,
           busId: bus.id,

@@ -17,6 +17,10 @@ const isProd = process.env.NODE_ENV === 'production';
 
 export const env = {
   isProd,
+  // Running as a Vercel Function: several short-lived instances instead of one long-running server.
+  serverless: Boolean(process.env.VERCEL),
+  // Direct (non-pooled) connection, needed for LISTEN/NOTIFY between serverless instances.
+  directDatabaseUrl: process.env.DATABASE_URL_UNPOOLED || process.env.DIRECT_URL || '',
   port: num(process.env.PORT, 4000),
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:5433/schoolbus?schema=public',
   runMigrations: bool(process.env.RUN_MIGRATIONS, true),

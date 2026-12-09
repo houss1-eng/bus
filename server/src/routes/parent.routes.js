@@ -71,7 +71,7 @@ router.get('/overview', async (req, res) => {
           delayMinutes: activeTrip.delayMinutes,
           delayReason: activeTrip.delayReason,
           lastLocation: activeTrip.lastLocation,
-          snapshot: getLiveSnapshot(activeTrip.id),
+          snapshot: activeTrip ? await getLiveSnapshot(activeTrip.id) : null,
         },
         tripStatus,
         today: todayTrips.map((t) => ({ ...t, studentStatus: todayStatuses.find((s) => s.tripId === t.id) ?? null })),
