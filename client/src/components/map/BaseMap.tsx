@@ -35,7 +35,16 @@ export function BaseMap({
   const { map } = useConfig();
   return (
     <MapContainer center={center} zoom={zoom} zoomControl={false} className={cn('size-full', className)} preferCanvas={false}>
-      <TileLayer key={map.tileUrl} url={map.tileUrl} attribution={map.attribution} maxZoom={19} className="map-tiles" />
+      {/* The site sends no referrer, but OpenStreetMap's tile servers block requests that
+          don't name the site, so tiles alone send the origin (never the page path). */}
+      <TileLayer
+        key={map.tileUrl}
+        url={map.tileUrl}
+        attribution={map.attribution}
+        maxZoom={19}
+        className="map-tiles"
+        referrerPolicy="strict-origin"
+      />
       {zoomControl && <ZoomControl position="bottomright" />}
       <AutoResize />
       {children}
