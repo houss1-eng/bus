@@ -1,5 +1,6 @@
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
+import { subscribedIn } from './subscription.service.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { dateKey, formatHM, zonedDate } from '../utils/time.js';
 import { audit } from './audit.service.js';
@@ -52,7 +53,7 @@ export function ensureTripsForDate(key = dateKey()) {
 async function createTripsForDate(tx, key) {
   const routes = await tx.route.findMany({
     where: { isActive: true, assignedBusId: { not: null } },
-    include: { assignedBus: true, _count: { select: { students: { where: { isActive: true } } } } },
+    include: { assignedBus: true, _count: { select: { students: { where: { isActive: true, ...subscribedIn(key.slice(0, 7)) } } } } },
   });
   let created = 0;
   for (const route of routes) {
@@ -109,8 +110,9 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
   const now = new Date();
   const scheduledAt = zonedDate(today, scheduledStart);
   const scheduleBase = Math.abs(now.getTime() - scheduledAt.getTime()) <= 45 * 60000 ? scheduledAt : now;
+  // Only children with a confirmed bus subscription for this month ride (and are notified).
   const students = await prisma.student.findMany({
-    where: { routeId: route.id, isActive: true },
+    where: { routeId: route.id, isActive: true, ...subscribedIn(today.slice(0, 7)) },
     include: { parents: { select: { id: true } } },
   });
 

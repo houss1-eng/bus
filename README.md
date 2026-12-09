@@ -105,7 +105,7 @@ Parents ask for the bus month by month, and the school decides who rides:
 2. **Administrator:** on **Subscriptions**, the administrator confirms or rejects each request for the selected month. When confirming, they check, or set for a new child, the route and the stop, which updates the student's assignment. A confirmed month can later be cancelled, for example if it isn't paid.
 3. **Driver:** the parents are notified of the decision. On confirmation, the driver of that route's bus is notified (🧒 *Lina Ben Youssef rides your bus in December 2026 · stop: Jara Market.*) and the child appears on **My students**, grouped by stop in route order. A cancellation removes the child and tells the driver.
 
-Subscriptions don't change how trips work: every active student assigned to a route is still on that route's trips, and the approach notification (*🚌 The bus will arrive at your child's stop in approximately 5 minutes.*) still warns parents to get their child ready. Decisions are recorded in the audit log.
+**Only subscribed children ride.** A trip includes only the route's children with a confirmed subscription for the trip's month: the driver's list, the pick-up and drop-off checklist, and the trip notifications cover only them. A child who is assigned to a route but not confirmed for the month isn't on the trip, and their parents don't get its notifications. At the start of each month, confirm the requests before the first trip. The approach notification (*🚌 The bus will arrive at your child's stop in approximately 5 minutes.*) still warns parents to get their child ready. Decisions are recorded in the audit log.
 
 ## Configuration
 

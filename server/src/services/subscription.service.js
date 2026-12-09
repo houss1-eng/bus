@@ -7,6 +7,12 @@ import { prisma } from '../config/db.js';
 import { monthKey, monthLabel, nextMonthKey } from '../utils/time.js';
 import { sendNotifications } from './notification.service.js';
 
+/**
+ * Prisma filter for students with a confirmed subscription for a month (YYYY-MM).
+ * Only these children are on a trip, on the driver's list and notified about it.
+ */
+export const subscribedIn = (month) => ({ subscriptions: { some: { month, status: 'approved' } } });
+
 /** The months a parent can ask for: the current one and the next. */
 export function openMonths() {
   const current = monthKey();

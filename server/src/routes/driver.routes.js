@@ -6,11 +6,11 @@ import { env } from '../config/env.js';
 import { idSchema, latitude, longitude, paramId, validate } from '../middleware/validate.js';
 import { getLiveSnapshot, ingestLocation } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
-import { openMonths } from '../services/subscription.service.js';
+import { openMonths, subscribedIn } from '../services/subscription.service.js';
 import { endTrip, ensureTripsForDate, reportDelay, startTrip, updateStudentStatus } from '../services/trip.service.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { stopsInclude } from '../utils/serializers.js';
-import { dateKey } from '../utils/time.js';
+import { dateKey, monthKey } from '../utils/time.js';
 
 const router = Router();
 
@@ -31,7 +31,10 @@ router.get('/overview', async (req, res) => {
   const [todayTrips, activeTrip, students] = await Promise.all([
     prisma.trip.findMany({ where: { busId: bus.id, scheduledDate: dateKey() }, orderBy: { createdAt: 'asc' } }),
     prisma.trip.findFirst({ where: { busId: bus.id, status: 'in_progress' } }),
-    route ? prisma.student.findMany({ where: { routeId: route.id, isActive: true }, select: studentSelect, orderBy: { fullName: 'asc' } }) : [],
+    // Only children with a confirmed bus subscription for this month.
+    route
+      ? prisma.student.findMany({ where: { routeId: route.id, isActive: true, ...subscribedIn(monthKey()) }, select: studentSelect, orderBy: { fullName: 'asc' } })
+      : [],
   ]);
   const statuses = activeTrip ? await prisma.studentTripStatus.findMany({ where: { tripId: activeTrip.id } }) : [];
   res.json({
