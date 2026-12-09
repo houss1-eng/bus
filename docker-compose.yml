@@ -1,0 +1,31 @@
+# PostgreSQL for local development, as an alternative to the embedded database
+# that `npm run dev` starts. This file runs the database only, not the app.
+#
+#   docker compose up -d
+#   # in server/.env:
+#   DATABASE_URL=postgresql://schoolbus:schoolbus@localhost:5432/schoolbus?schema=public
+#   npm run dev:app
+#
+# The port is bound to 127.0.0.1 so this development password is not reachable
+# from the network. Use a managed or properly secured PostgreSQL in production.
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: schoolbus
+      POSTGRES_PASSWORD: schoolbus
+      POSTGRES_DB: schoolbus
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U schoolbus -d schoolbus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:

@@ -1,0 +1,327 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --radius: 0.875rem;
+  --background: #f5f7fa;
+  --foreground: #0f1e33;
+  --card: #ffffff;
+  --card-foreground: #0f1e33;
+  --popover: #ffffff;
+  --popover-foreground: #0f1e33;
+  --primary: #142d4e;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f7;
+  --secondary-foreground: #142d4e;
+  --muted: #eef2f7;
+  --muted-foreground: #64748b;
+  --accent: #e9f1fe;
+  --accent-foreground: #142d4e;
+  --destructive: #dc2626;
+  --border: #e3e8ef;
+  --input: #d6dee9;
+  --ring: #3b82f6;
+  --navy: #142d4e;
+  --sky: #3b82f6;
+  --sun: #ffc83d;
+  --success: #16a34a;
+  --warning: #ea580c;
+  --danger: #dc2626;
+  --sidebar: #142d4e;
+  --sidebar-foreground: #c3d0e3;
+  --sidebar-active: #1d3d66;
+}
+
+.dark {
+  --background: #0a1322;
+  --foreground: #e6edf7;
+  --card: #101c30;
+  --card-foreground: #e6edf7;
+  --popover: #13223b;
+  --popover-foreground: #e6edf7;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #1a2a44;
+  --secondary-foreground: #e6edf7;
+  --muted: #16243b;
+  --muted-foreground: #8fa1bb;
+  --accent: #1b2d4a;
+  --accent-foreground: #e6edf7;
+  --border: #22324d;
+  --input: #2b3d5b;
+  --ring: #60a5fa;
+  --sidebar: #08101d;
+  --sidebar-foreground: #aebcd2;
+  --sidebar-active: #15243c;
+}
+
+@theme inline {
+  --font-sans: 'Plus Jakarta Sans Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-navy: var(--navy);
+  --color-sky: var(--sky);
+  --color-sun: var(--sun);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+  --radius-sm: calc(var(--radius) - 6px);
+  --radius-md: calc(var(--radius) - 3px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 10px);
+  --shadow-soft: 0 1px 2px rgb(16 24 40 / 0.04), 0 6px 20px -4px rgb(16 24 40 / 0.08);
+  --shadow-lift: 0 2px 4px rgb(16 24 40 / 0.06), 0 16px 40px -8px rgb(16 24 40 / 0.18);
+  --animate-fade-in: fade-in 0.25s ease-out;
+  --animate-slide-up: slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-pulse-ring: pulse-ring 2.2s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+  --animate-float: float 4s ease-in-out infinite;
+  --animate-drive: drive 1.2s ease-in-out infinite;
+}
+
+/* Top-level keyframes: always emitted, also used by plain CSS and inline SVG styles. */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse-ring {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.9); opacity: 0; }
+}
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes drive {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-1.5px); }
+}
+@keyframes wheel-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Chart tokens (validated: dataviz palette, light surface #ffffff / dark surface #101c30) */
+:root {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-grid: #e7e7e7;
+  --viz-axis: #c2c2c2;
+  --viz-track: #cce3fd;
+}
+.dark {
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-grid: #22324d;
+  --viz-axis: #3a4c69;
+  --viz-track: #163257;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/40;
+  }
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* ── Leaflet ─────────────────────────────────────────────────────────── */
+.leaflet-container {
+  z-index: 0;
+  isolation: isolate;
+  font-family: inherit;
+  background: #e8edf3;
+}
+.dark .leaflet-container {
+  background: #0d1726;
+}
+.dark .map-tiles {
+  filter: invert(1) hue-rotate(185deg) brightness(0.92) contrast(0.88) saturate(0.6);
+}
+.leaflet-control-zoom {
+  border: none !important;
+  box-shadow: var(--shadow-soft) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+}
+.leaflet-control-zoom a {
+  width: 36px !important;
+  height: 36px !important;
+  line-height: 36px !important;
+  color: var(--navy) !important;
+}
+.dark .leaflet-control-zoom a {
+  background: var(--card) !important;
+  color: var(--foreground) !important;
+  border-color: var(--border) !important;
+}
+.leaflet-popup-content-wrapper,
+.leaflet-tooltip {
+  border-radius: 12px;
+  font-family: inherit;
+}
+.leaflet-tooltip.stop-tooltip {
+  font-weight: 600;
+  font-size: 12px;
+  padding: 4px 8px;
+  border: none;
+  box-shadow: var(--shadow-soft);
+}
+
+.emoji-marker {
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  user-select: none;
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 0.3));
+}
+.emoji-marker-wrap {
+  background: transparent;
+  border: none;
+}
+
+.bus-marker {
+  position: relative;
+  width: 56px;
+  height: 56px;
+}
+.bus-marker .bus-pulse {
+  position: absolute;
+  inset: 6px;
+  border-radius: 9999px;
+  background: rgb(59 130 246 / 0.45);
+  animation: var(--animate-pulse-ring);
+}
+.bus-marker .bus-bubble {
+  position: absolute;
+  inset: 6px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 3px solid var(--sun);
+  box-shadow: 0 6px 16px -2px rgb(20 45 78 / 0.45);
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  line-height: 1;
+}
+.bus-marker .bus-emoji {
+  display: inline-block;
+  transition: transform 0.3s ease;
+}
+.bus-marker.moving .bus-emoji {
+  animation: var(--animate-drive);
+}
+/* `scale` (not `transform`) so the flip survives the `drive` animation */
+.bus-marker.flip .bus-emoji {
+  scale: -1 1;
+}
+.bus-marker.offline .bus-bubble {
+  border-color: #94a3b8;
+  filter: grayscale(0.9);
+}
+.bus-marker.offline .bus-pulse,
+.bus-marker.idle .bus-pulse {
+  display: none;
+}
+.bus-marker .bus-label {
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  transform: translateX(-50%);
+  background: var(--navy);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 7px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+.bus-marker .bus-label.demo {
+  background: #7c3aed;
+}
+
+.stop-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 3px solid currentColor;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--navy);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+}
+.stop-dot.reached {
+  background: #e2e8f0;
+  opacity: 0.85;
+}
+.stop-dot.selected {
+  scale: 1.3;
+  box-shadow:
+    0 0 0 3px #fff,
+    0 2px 10px rgb(0 0 0 / 0.35);
+}
+
+/* Route editor: crosshair while placing points on the map */
+.map-picking .leaflet-container,
+.map-picking .leaflet-interactive {
+  cursor: crosshair;
+}
+
+/* Scrollbars */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 35%, transparent) transparent;
+}
+
+/* Safe areas on phones */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}

@@ -1,0 +1,330 @@
+// SchoolBus Connect – PostgreSQL schema (Prisma)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  driver
+  parent
+}
+
+enum Availability {
+  available
+  on_duty
+  off_duty
+  on_leave
+}
+
+enum BusStatus {
+  available
+  on_route
+  stopped
+  completed
+  offline
+  maintenance
+}
+
+enum TripStatus {
+  scheduled
+  in_progress
+  completed
+  cancelled
+}
+
+enum TripDirection {
+  morning
+  afternoon
+}
+
+enum TripKind {
+  scheduled
+  extra
+}
+
+enum TripMode {
+  live
+  demo
+}
+
+enum PickupStatus {
+  waiting
+  picked_up
+  absent
+}
+
+enum DropoffStatus {
+  pending
+  dropped_off
+}
+
+enum NotificationCategory {
+  trip
+  pickup
+  alert
+  announcement
+  system
+}
+
+model User {
+  id                   String       @id @default(uuid())
+  fullName             String
+  email                String       @unique
+  password             String
+  phone                String       @default("")
+  role                 Role
+  profileImage         String       @default("")
+  address              String       @default("")
+  // Driver-specific
+  licenseNumber        String       @default("")
+  availability         Availability @default(available)
+  isActive             Boolean      @default(true)
+  pushNotifications    Boolean      @default(true)
+  emailNotifications   Boolean      @default(false)
+  fcmTokens            String[]     @default([])
+  // Incremented on password change / forced logout to invalidate existing JWTs
+  tokenVersion         Int          @default(0)
+  resetPasswordToken   String?
+  resetPasswordExpires DateTime?
+  lastLoginAt          DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  children          Student[]      @relation("StudentParents")
+  bus               Bus?           @relation("BusDriver")
+  driverTrips       Trip[]         @relation("TripDriver")
+  notifications     Notification[] @relation("NotificationRecipient")
+  sentNotifications Notification[] @relation("NotificationSender")
+  auditLogs         AuditLog[]
+
+  @@index([role])
+}
+
+model Student {
+  id            String   @id @default(uuid())
+  fullName      String
+  photo         String   @default("")
+  grade         String   @default("")
+  parents       User[]   @relation("StudentParents")
+  busId         String?
+  bus           Bus?     @relation(fields: [busId], references: [id], onDelete: SetNull)
+  routeId       String?
+  route         Route?   @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  pickupStopId  String?
+  pickupStop    Stop?    @relation("PickupStop", fields: [pickupStopId], references: [id], onDelete: SetNull)
+  dropoffStopId String?
+  dropoffStop   Stop?    @relation("DropoffStop", fields: [dropoffStopId], references: [id], onDelete: SetNull)
+  // Optional per-student overrides of the stop schedule ("HH:MM")
+  pickupTime    String   @default("")
+  dropoffTime   String   @default("")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tripStatuses  StudentTripStatus[]
+  notifications Notification[]
+
+  @@index([busId])
+  @@index([routeId])
+}
+
+model Bus {
+  id                 String    @id @default(uuid())
+  registrationNumber String    @unique
+  name               String    @default("")
+  model              String    @default("")
+  capacity           Int
+  color              String    @default("#FFC83D")
+  driverId           String?   @unique
+  driver             User?     @relation("BusDriver", fields: [driverId], references: [id], onDelete: SetNull)
+  status             BusStatus @default(available)
+  // { lat, lng, heading, speed (km/h), accuracy (m) }
+  currentLocation    Json?
+  lastGpsUpdate      DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  route         Route?
+  students      Student[]
+  trips         Trip[]
+  notifications Notification[]
+}
+
+model Route {
+  id                 String   @id @default(uuid())
+  name               String
+  code               String   @default("")
+  color              String   @default("#3B82F6")
+  // { name, address, lat, lng }
+  startingPoint      Json
+  // The school: { name, address, lat, lng }
+  destination        Json
+  stops              Stop[]
+  assignedBusId      String?  @unique
+  assignedBus        Bus?     @relation(fields: [assignedBusId], references: [id], onDelete: SetNull)
+  estimatedDuration  Int      @default(0) // minutes
+  distance           Int      @default(0) // metres
+  // Optional road-following geometry [[lat, lng], ...] from start to destination
+  geometry           Json?
+  morningDeparture   String   @default("07:00")
+  schoolArrivalTime  String   @default("07:40")
+  afternoonDeparture String   @default("16:00")
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  students Student[]
+  trips    Trip[]
+}
+
+model Stop {
+  id          String @id @default(uuid())
+  routeId     String
+  route       Route  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  name        String
+  address     String @default("")
+  lat         Float
+  lng         Float
+  order       Int    @default(0)
+  pickupTime  String @default("") // morning pickup "HH:MM"
+  dropoffTime String @default("") // afternoon drop-off "HH:MM"
+
+  pickupStudents  Student[]           @relation("PickupStop")
+  dropoffStudents Student[]           @relation("DropoffStop")
+  tripStatuses    StudentTripStatus[]
+
+  @@index([routeId])
+}
+
+model Trip {
+  id                String        @id @default(uuid())
+  busId             String?
+  bus               Bus?          @relation(fields: [busId], references: [id], onDelete: SetNull)
+  driverId          String?
+  driver            User?         @relation("TripDriver", fields: [driverId], references: [id], onDelete: SetNull)
+  routeId           String?
+  route             Route?        @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  direction         TripDirection @default(morning)
+  kind              TripKind      @default(scheduled)
+  scheduledDate     String // YYYY-MM-DD (school timezone)
+  scheduledStart    String        @default("") // HH:MM
+  startTime         DateTime?
+  endTime           DateTime?
+  // Reference instant that stop schedules are measured against
+  scheduleBase      DateTime?
+  status            TripStatus    @default(scheduled)
+  mode              TripMode      @default(live)
+  lastLocation      Json?
+  distanceAlong     Int           @default(0)
+  visitedWaypoints  String[]      @default([])
+  nextWaypointKey   String        @default("")
+  delayMinutes      Int           @default(0)
+  delayReason       String        @default("")
+  delayReportedAt   DateTime?
+  distanceTravelled Int           @default(0)
+  studentCount      Int           @default(0)
+  endReason         String        @default("")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  gpsHistory    GpsPoint[]
+  statuses      StudentTripStatus[]
+  notifications Notification[]
+
+  @@index([status])
+  @@index([scheduledDate])
+  @@index([busId, status])
+  @@index([driverId])
+  @@index([routeId, scheduledDate, direction, kind])
+}
+
+model GpsPoint {
+  id        Int      @id @default(autoincrement())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  lat       Float
+  lng       Float
+  speed     Float? // km/h
+  heading   Float?
+  accuracy  Float?
+  timestamp DateTime @default(now())
+
+  @@index([tripId, timestamp])
+}
+
+model StudentTripStatus {
+  id                  String        @id @default(uuid())
+  studentId           String
+  student             Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tripId              String
+  trip                Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  // Pickup stop in the morning, drop-off stop in the afternoon
+  stopId              String?
+  stop                Stop?         @relation(fields: [stopId], references: [id], onDelete: SetNull)
+  pickupStatus        PickupStatus  @default(waiting)
+  dropoffStatus       DropoffStatus @default(pending)
+  pickupTime          DateTime?
+  dropoffTime         DateTime?
+  notifiedApproaching Boolean       @default(false)
+  notifiedArrived     Boolean       @default(false)
+  notifiedSchool      Boolean       @default(false)
+  notifiedDelayMin    Int           @default(0)
+  updatedById         String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@unique([tripId, studentId])
+  @@index([studentId])
+}
+
+model Notification {
+  id          String               @id @default(uuid())
+  recipientId String
+  recipient   User                 @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  studentId   String?
+  student     Student?             @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  tripId      String?
+  trip        Trip?                @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  busId       String?
+  bus         Bus?                 @relation(fields: [busId], references: [id], onDelete: SetNull)
+  title       String
+  message     String
+  type        String
+  category    NotificationCategory @default(system)
+  isRead      Boolean              @default(false)
+  readAt      DateTime?
+  // Groups the notifications created by one administrator "send" action
+  batchId     String?
+  sentById    String?
+  sentBy      User?                @relation("NotificationSender", fields: [sentById], references: [id], onDelete: SetNull)
+  audience    String               @default("")
+  data        Json?
+  createdAt   DateTime             @default(now())
+
+  @@index([recipientId, createdAt])
+  @@index([batchId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  actorName  String   @default("System")
+  actorRole  String   @default("system")
+  action     String
+  entityType String   @default("")
+  entityId   String   @default("")
+  summary    String   @default("")
+  meta       Json?
+  ip         String   @default("")
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([action])
+}
