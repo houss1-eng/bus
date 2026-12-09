@@ -13,6 +13,7 @@ import notificationRoutes from './notifications.routes.js';
 import parentRoutes from './parent.routes.js';
 import routeRoutes from './routes.routes.js';
 import studentRoutes from './students.routes.js';
+import subscriptionRoutes from './subscriptions.routes.js';
 import tripRoutes from './trips.routes.js';
 import userRoutes from './users.routes.js';
 
@@ -45,6 +46,7 @@ router.use('/notifications', authenticate, notificationRoutes);
 router.use('/admin', authenticate, authorize('admin'), adminRoutes);
 router.use('/users', authenticate, authorize('admin'), userRoutes);
 router.use('/students', authenticate, authorize('admin'), studentRoutes);
+router.use('/subscriptions', authenticate, authorize('admin'), subscriptionRoutes);
 router.use('/buses', authenticate, authorize('admin'), busRoutes);
 router.use('/routes', authenticate, authorize('admin'), routeRoutes);
 router.use('/trips', authenticate, authorize('admin'), tripRoutes);

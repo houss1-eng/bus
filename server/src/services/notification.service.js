@@ -21,6 +21,12 @@ export const CATEGORY_BY_TYPE = {
   gps_lost: 'alert',
   announcement: 'announcement',
   admin_message: 'announcement',
+  subscription_request: 'system',
+  subscription_approved: 'system',
+  subscription_rejected: 'system',
+  subscription_cancelled: 'system',
+  subscription_driver_added: 'system',
+  subscription_driver_removed: 'system',
 };
 
 /** Message templates for automatic parent notifications. */

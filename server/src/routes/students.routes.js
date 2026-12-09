@@ -29,7 +29,7 @@ export const studentInclude = {
 };
 
 /** Derives the bus from the route and checks the stops belong to it. */
-async function resolveRouteAssignment(data, existing) {
+export async function resolveRouteAssignment(data, existing) {
   const routeId = data.routeId !== undefined ? data.routeId : existing?.routeId ?? null;
   if (!routeId) return { routeId: null, busId: null, pickupStopId: null, dropoffStopId: null };
   const route = await prisma.route.findUnique({ where: { id: routeId }, include: stopsInclude });

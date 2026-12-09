@@ -97,6 +97,16 @@ Parents only receive notifications about their own children, and a notification 
 - **as push notifications** through Firebase Cloud Messaging, if it is configured (see below);
 - **by email**, if SMTP is configured and the user turns on email notifications on their Profile page.
 
+## Monthly bus subscriptions
+
+Parents ask for the bus month by month, and the school decides who rides:
+
+1. **Parent:** on **Bus subscription**, a parent asks for the current or the next month for each child, with an optional message. They can cancel a request while it is waiting. Every administrator is notified.
+2. **Administrator:** on **Subscriptions**, the administrator confirms or rejects each request for the selected month. When confirming, they check, or set for a new child, the route and the stop, which updates the student's assignment. A confirmed month can later be cancelled, for example if it isn't paid.
+3. **Driver:** the parents are notified of the decision. On confirmation, the driver of that route's bus is notified (🧒 *Lina Ben Youssef rides your bus in December 2026 · stop: Jara Market.*) and the child appears on **My students**, grouped by stop in route order. A cancellation removes the child and tells the driver.
+
+Subscriptions don't change how trips work: every active student assigned to a route is still on that route's trips, and the approach notification (*🚌 The bus will arrive at your child's stop in approximately 5 minutes.*) still warns parents to get their child ready. Decisions are recorded in the audit log.
+
 ## Configuration
 
 Settings are environment variables, read from `server/.env`. `server/.env.example` lists all of them with comments.

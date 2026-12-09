@@ -382,3 +382,48 @@ export interface DriverOverview {
   statuses: StudentTripStatus[];
   plans: { morning: Plan; afternoon: Plan } | null;
 }
+
+// ── Monthly bus subscriptions ────────────────────────────────────────────
+export type SubscriptionStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface Subscription {
+  id: string;
+  studentId: string;
+  month: string; // YYYY-MM
+  status: SubscriptionStatus;
+  parentNote: string;
+  adminNote: string;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface SubscriptionChild {
+  id: string;
+  fullName: string;
+  photo: string;
+  grade: string;
+  route: { id: string; name: string; color: string } | null;
+  pickupStop: { id: string; name: string } | null;
+}
+
+export interface AdminSubscription extends Subscription {
+  student: SubscriptionChild & { isActive: boolean; routeId: string | null; pickupStopId: string | null; dropoffStopId: string | null };
+  requestedBy: { id: string; fullName: string; email: string; phone: string } | null;
+  decidedBy: { id: string; fullName: string } | null;
+}
+
+export interface DriverSubscriptionList {
+  months: string[];
+  month: string;
+  route: {
+    id: string;
+    name: string;
+    color: string;
+    stops: { id: string; name: string; order: number; pickupTime: string; dropoffTime: string }[];
+  } | null;
+  items: {
+    id: string;
+    confirmedAt: string | null;
+    student: { id: string; fullName: string; photo: string; grade: string; pickupStopId: string | null; dropoffStopId: string | null; pickupTime: string; dropoffTime: string };
+  }[];
+}

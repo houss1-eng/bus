@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { idSchema, latitude, longitude, paramId, validate } from '../middleware/validate.js';
 import { getLiveSnapshot, ingestLocation } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
+import { openMonths } from '../services/subscription.service.js';
 import { endTrip, ensureTripsForDate, reportDelay, startTrip, updateStudentStatus } from '../services/trip.service.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { stopsInclude } from '../utils/serializers.js';
@@ -42,6 +43,41 @@ router.get('/overview', async (req, res) => {
     statuses,
     plans: route ? { morning: publicPlan(buildPlan(route, 'morning')), afternoon: publicPlan(buildPlan(route, 'afternoon')) } : null,
   });
+});
+
+/** The children with a confirmed bus subscription on this driver's route, for a month. */
+router.get('/subscriptions', async (req, res) => {
+  const months = openMonths();
+  const month = months.includes(req.query.month) ? req.query.month : months[0];
+  const bus = await prisma.bus.findUnique({
+    where: { driverId: req.user.id },
+    select: {
+      id: true,
+      registrationNumber: true,
+      route: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          stops: { orderBy: { order: 'asc' }, select: { id: true, name: true, order: true, pickupTime: true, dropoffTime: true } },
+        },
+      },
+    },
+  });
+  if (!bus?.route) return res.json({ months, month, route: null, items: [] });
+  const subscriptions = await prisma.subscription.findMany({
+    where: { month, status: 'approved', student: { routeId: bus.route.id, isActive: true } },
+    select: { id: true, decidedAt: true, student: { select: studentSelect } },
+  });
+  const order = new Map(bus.route.stops.map((s, i) => [s.id, i]));
+  const items = subscriptions
+    .map((s) => ({ id: s.id, confirmedAt: s.decidedAt, student: s.student }))
+    .sort(
+      (a, b) =>
+        (order.get(a.student.pickupStopId) ?? 999) - (order.get(b.student.pickupStopId) ?? 999) ||
+        a.student.fullName.localeCompare(b.student.fullName),
+    );
+  res.json({ months, month, route: bus.route, items });
 });
 
 router.get('/trips', async (req, res) => {

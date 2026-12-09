@@ -21,12 +21,15 @@ const ParentsPage = lazy(() => import('@/pages/admin/ParentsPage'));
 const DriversPage = lazy(() => import('@/pages/admin/DriversPage'));
 const AdminNotificationsPage = lazy(() => import('@/pages/admin/AdminNotificationsPage'));
 const AuditLogPage = lazy(() => import('@/pages/admin/AuditLogPage'));
+const SubscriptionsPage = lazy(() => import('@/pages/admin/SubscriptionsPage'));
 // Driver
 const DriverHomePage = lazy(() => import('@/pages/driver/DriverHomePage'));
 const DriverHistoryPage = lazy(() => import('@/pages/driver/DriverHistoryPage'));
+const DriverStudentsPage = lazy(() => import('@/pages/driver/DriverStudentsPage'));
 // Parent
 const ParentHomePage = lazy(() => import('@/pages/parent/ParentHomePage'));
 const ParentHistoryPage = lazy(() => import('@/pages/parent/ParentHistoryPage'));
+const ParentSubscriptionPage = lazy(() => import('@/pages/parent/ParentSubscriptionPage'));
 // Shared
 const NotificationsPage = lazy(() => import('@/pages/shared/NotificationsPage'));
 const ProfilePage = lazy(() => import('@/pages/shared/ProfilePage'));
@@ -65,6 +68,7 @@ const router = createBrowserRouter([
                   { path: '/admin/routes/:id', element: <RouteEditorPage /> },
                   { path: '/admin/buses', element: <BusesPage /> },
                   { path: '/admin/students', element: <StudentsPage /> },
+                  { path: '/admin/subscriptions', element: <SubscriptionsPage /> },
                   { path: '/admin/parents', element: <ParentsPage /> },
                   { path: '/admin/drivers', element: <DriversPage /> },
                   { path: '/admin/notifications', element: <AdminNotificationsPage /> },
@@ -76,6 +80,7 @@ const router = createBrowserRouter([
                 children: [
                   { path: '/driver', element: <DriverHomePage /> },
                   { path: '/driver/history', element: <DriverHistoryPage /> },
+                  { path: '/driver/students', element: <DriverStudentsPage /> },
                 ],
               },
               {
@@ -83,6 +88,7 @@ const router = createBrowserRouter([
                 children: [
                   { path: '/parent', element: <ParentHomePage /> },
                   { path: '/parent/history', element: <ParentHistoryPage /> },
+                  { path: '/parent/subscription', element: <ParentSubscriptionPage /> },
                 ],
               },
               { path: '/notifications', element: <NotificationsPage /> },

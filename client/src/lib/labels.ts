@@ -1,5 +1,5 @@
 import type { BadgeVariant } from '@/components/ui/badge';
-import type { Availability, BusStatus, NotificationCategory, TripStatus } from './types';
+import type { Availability, BusStatus, NotificationCategory, SubscriptionStatus, TripStatus } from './types';
 
 export const BUS_STATUS: Record<BusStatus, { label: string; variant: BadgeVariant; dot: string }> = {
   available: { label: 'Available', variant: 'success', dot: 'bg-green-500' },
@@ -52,6 +52,19 @@ export const NOTIFICATION_TYPE: Record<string, { icon: string; tint: string; lab
   gps_lost: { icon: '📡', tint: 'bg-red-100 dark:bg-red-500/15', label: 'GPS signal lost' },
   announcement: { icon: '📢', tint: 'bg-sun/30', label: 'Announcement' },
   admin_message: { icon: '💬', tint: 'bg-sky/15', label: 'Message' },
+  subscription_request: { icon: '📝', tint: 'bg-sun/30', label: 'Subscription request' },
+  subscription_approved: { icon: '✅', tint: 'bg-green-100 dark:bg-green-500/15', label: 'Subscription confirmed' },
+  subscription_rejected: { icon: '❌', tint: 'bg-red-100 dark:bg-red-500/15', label: 'Subscription not accepted' },
+  subscription_cancelled: { icon: 'ℹ️', tint: 'bg-slate-100 dark:bg-slate-500/15', label: 'Subscription cancelled' },
+  subscription_driver_added: { icon: '🧒', tint: 'bg-green-100 dark:bg-green-500/15', label: 'New student' },
+  subscription_driver_removed: { icon: 'ℹ️', tint: 'bg-slate-100 dark:bg-slate-500/15', label: 'Student removed' },
+};
+
+export const SUBSCRIPTION_STATUS: Record<SubscriptionStatus, { label: string; variant: BadgeVariant }> = {
+  pending: { label: 'Waiting for the school', variant: 'warning' },
+  approved: { label: 'Confirmed', variant: 'success' },
+  rejected: { label: 'Not accepted', variant: 'danger' },
+  cancelled: { label: 'Cancelled', variant: 'muted' },
 };
 
 export const notificationMeta = (type: string) => NOTIFICATION_TYPE[type] ?? { icon: '🔔', tint: 'bg-muted', label: 'Notification' };

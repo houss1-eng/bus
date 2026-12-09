@@ -8,7 +8,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { buildPath, pointAtDistance } from '../utils/geo.js';
-import { addDays, dateKey, zonedDate } from '../utils/time.js';
+import { addDays, dateKey, monthKey, nextMonthKey, zonedDate } from '../utils/time.js';
 import { buildPlan, routeMetrics } from '../services/routePlan.service.js';
 import { stopsInclude } from '../utils/serializers.js';
 import { logger } from '../utils/logger.js';
@@ -321,6 +321,37 @@ export async function seedDatabase({ reset = false } = {}) {
     ],
   });
 
+  await seedDemoSubscriptions();
+
   logger.info(`Demo data ready: ${parents.length} parents, ${students.length} students, 3 drivers, 4 buses, ${trips.length} past trips.`);
   logger.info('Demo accounts → admin@schoolbus.com / Admin123! · driver@schoolbus.com / Driver123! · parent@schoolbus.com / Parent123!');
+}
+
+/**
+ * Sample monthly bus subscriptions: most children confirmed for this month, a few requests
+ * waiting for the school. Yassine has none, so the demo parent can try asking for the bus.
+ * Existing rows are kept, so it can also run on a database seeded before subscriptions existed.
+ */
+export async function seedDemoSubscriptions() {
+  const month = monthKey();
+  const next = nextMonthKey(month);
+  const students = await prisma.student.findMany({ include: { parents: { select: { id: true }, orderBy: { email: 'asc' } } } });
+  const admin = await prisma.user.findUnique({ where: { email: 'admin@schoolbus.com' }, select: { id: true } });
+  const byName = new Map(students.map((s) => [s.fullName, s]));
+  const pending = {
+    'Nour Khaldi': 'We moved to Rue de la République, same stop is fine.',
+    'Farah Jaziri': 'Farah starts taking the bus this month, with her sister Rania.',
+  };
+  const startOfMonth = new Date(Date.now() - 3 * 86400000);
+  const data = [];
+  for (const s of students) {
+    if (s.fullName === 'Yassine Ben Youssef' || !s.parents.length) continue;
+    const base = { studentId: s.id, month, requestedById: s.parents[0].id, createdAt: startOfMonth };
+    if (pending[s.fullName]) data.push({ ...base, status: 'pending', parentNote: pending[s.fullName], createdAt: new Date(Date.now() - 5 * 3600000) });
+    else if (s.routeId) data.push({ ...base, status: 'approved', decidedById: admin?.id ?? null, decidedAt: new Date(startOfMonth.getTime() + 3600000) });
+  }
+  const omar = byName.get('Omar Mansour');
+  if (omar?.parents.length) data.push({ studentId: omar.id, month: next, status: 'pending', requestedById: omar.parents[0].id, createdAt: new Date(Date.now() - 2 * 3600000) });
+  const { count } = await prisma.subscription.createMany({ data, skipDuplicates: true });
+  return count;
 }

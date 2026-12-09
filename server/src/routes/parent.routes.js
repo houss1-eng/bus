@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/db.js';
-import { imageDataUrl, paramId, validate } from '../middleware/validate.js';
+import { idSchema, imageDataUrl, paramId, validate } from '../middleware/validate.js';
 import { auditReq } from '../services/audit.service.js';
 import { getLiveSnapshot } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
-import { notFound } from '../utils/errors.js';
+import { notifyAdminsOfRequest, openMonths } from '../services/subscription.service.js';
+import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { publicBus, publicDriver, publicRoute, stopsInclude } from '../utils/serializers.js';
-import { dateKey, zonedParts } from '../utils/time.js';
+import { dateKey, monthLabel, zonedParts } from '../utils/time.js';
 
 const router = Router();
 
@@ -143,5 +144,88 @@ router.patch(
     res.json({ student: { id: updated.id, fullName: updated.fullName, photo: updated.photo, grade: updated.grade } });
   },
 );
+
+// ── Monthly bus subscriptions ──────────────────────────────────────────
+
+const subscriptionSelect = {
+  id: true,
+  studentId: true,
+  month: true,
+  status: true,
+  parentNote: true,
+  adminNote: true,
+  createdAt: true,
+  decidedAt: true,
+};
+
+router.get('/subscriptions', async (req, res) => {
+  const children = await prisma.student.findMany({
+    where: { isActive: true, parents: { some: { id: req.user.id } } },
+    orderBy: { fullName: 'asc' },
+    select: {
+      id: true,
+      fullName: true,
+      photo: true,
+      grade: true,
+      route: { select: { id: true, name: true, color: true } },
+      pickupStop: { select: { id: true, name: true } },
+    },
+  });
+  const items = await prisma.subscription.findMany({
+    where: { studentId: { in: children.map((c) => c.id) } },
+    orderBy: [{ month: 'desc' }, { createdAt: 'desc' }],
+    take: 120,
+    select: subscriptionSelect,
+  });
+  res.json({ months: openMonths(), children, items });
+});
+
+router.post(
+  '/subscriptions',
+  validate(z.object({ studentId: idSchema, month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), note: z.string().trim().max(300).optional().default('') })),
+  async (req, res) => {
+    const { studentId, month, note } = req.body;
+    if (!openMonths().includes(month)) throw badRequest('You can ask for the current month or the next one.');
+    const student = await prisma.student.findFirst({
+      where: { id: studentId, isActive: true, parents: { some: { id: req.user.id } } },
+      select: { id: true, fullName: true },
+    });
+    if (!student) throw notFound('Child not found.');
+
+    const existing = await prisma.subscription.findUnique({ where: { studentId_month: { studentId, month } } });
+    if (existing && ['pending', 'approved'].includes(existing.status)) {
+      throw conflict(existing.status === 'approved' ? 'This month is already confirmed.' : 'A request for this month is already waiting for the school.');
+    }
+    const fields = { status: 'pending', requestedById: req.user.id, parentNote: note, decidedById: null, decidedAt: null, adminNote: '' };
+    const subscription = existing
+      ? await prisma.subscription.update({ where: { id: existing.id }, data: { ...fields, createdAt: new Date() }, select: subscriptionSelect })
+      : await prisma.subscription.create({ data: { ...fields, studentId, month }, select: subscriptionSelect });
+
+    await auditReq(req, 'subscription.request', {
+      entityType: 'subscription',
+      entityId: subscription.id,
+      summary: `Asked for the bus subscription of ${student.fullName} for ${monthLabel(month)}`,
+    });
+    await notifyAdminsOfRequest(subscription, student, req.user);
+    res.status(201).json({ subscription });
+  },
+);
+
+router.delete('/subscriptions/:id', paramId(), async (req, res) => {
+  const subscription = await prisma.subscription.findFirst({
+    where: { id: req.params.id, student: { parents: { some: { id: req.user.id } } } },
+    include: { student: { select: { fullName: true } } },
+  });
+  if (!subscription) throw notFound('Request not found.');
+  // Conditional, so a request confirmed in the meantime is not cancelled by mistake.
+  const { count } = await prisma.subscription.updateMany({ where: { id: subscription.id, status: 'pending' }, data: { status: 'cancelled' } });
+  if (!count) throw conflict('Only a request that is still waiting can be cancelled.');
+  await auditReq(req, 'subscription.cancel', {
+    entityType: 'subscription',
+    entityId: subscription.id,
+    summary: `Cancelled the bus subscription request of ${subscription.student.fullName} for ${monthLabel(subscription.month)}`,
+  });
+  res.json({ ok: true });
+});
 
 export default router;

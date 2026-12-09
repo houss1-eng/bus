@@ -72,3 +72,18 @@ export function addDays(key, n) {
 }
 
 export const HM_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** YYYY-MM of `date` in the school's timezone. */
+export const monthKey = (date = new Date(), tz = env.timezone) => dateKey(date, tz).slice(0, 7);
+
+/** The month after a YYYY-MM key. */
+export function nextMonthKey(key) {
+  const [y, m] = key.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`;
+}
+
+/** "December 2026" for a YYYY-MM key. */
+export function monthLabel(key) {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}

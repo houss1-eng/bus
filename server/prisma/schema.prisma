@@ -1,7 +1,7 @@
 // SchoolBus Connect – PostgreSQL schema (Prisma)
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
   // native: this machine; rhel-openssl-3.0.x: Vercel Functions
   binaryTargets = ["native", "rhel-openssl-3.0.x"]
 }
@@ -66,6 +66,13 @@ enum DropoffStatus {
   dropped_off
 }
 
+enum SubscriptionStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
 enum NotificationCategory {
   trip
   pickup
@@ -98,12 +105,14 @@ model User {
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
-  children          Student[]      @relation("StudentParents")
-  bus               Bus?           @relation("BusDriver")
-  driverTrips       Trip[]         @relation("TripDriver")
-  notifications     Notification[] @relation("NotificationRecipient")
-  sentNotifications Notification[] @relation("NotificationSender")
-  auditLogs         AuditLog[]
+  children              Student[]      @relation("StudentParents")
+  bus                   Bus?           @relation("BusDriver")
+  driverTrips           Trip[]         @relation("TripDriver")
+  notifications         Notification[] @relation("NotificationRecipient")
+  sentNotifications     Notification[] @relation("NotificationSender")
+  auditLogs             AuditLog[]
+  subscriptionRequests  Subscription[] @relation("SubscriptionRequester")
+  subscriptionDecisions Subscription[] @relation("SubscriptionDecider")
 
   @@index([role])
 }
@@ -131,6 +140,7 @@ model Student {
 
   tripStatuses  StudentTripStatus[]
   notifications Notification[]
+  subscriptions Subscription[]
 
   @@index([busId])
   @@index([routeId])
@@ -311,6 +321,27 @@ model Notification {
 
   @@index([recipientId, createdAt])
   @@index([batchId])
+}
+
+/// A parent's monthly bus subscription request for one child, confirmed or rejected by an administrator.
+model Subscription {
+  id            String             @id @default(uuid())
+  studentId     String
+  student       Student            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  month         String // YYYY-MM (school timezone)
+  status        SubscriptionStatus @default(pending)
+  requestedById String?
+  requestedBy   User?              @relation("SubscriptionRequester", fields: [requestedById], references: [id], onDelete: SetNull)
+  parentNote    String             @default("")
+  decidedById   String?
+  decidedBy     User?              @relation("SubscriptionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt     DateTime?
+  adminNote     String             @default("")
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([studentId, month])
+  @@index([month, status])
 }
 
 model AuditLog {

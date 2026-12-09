@@ -93,7 +93,7 @@ function BottomNav({ items }: { items: NavItem[] }) {
   const { unreadCount } = useNotifications();
   return (
     <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 backdrop-blur lg:hidden">
-      <div className="mx-auto grid max-w-md grid-cols-4">
+      <div className="mx-auto grid max-w-md" style={{ gridTemplateColumns: `repeat(${items.filter((i) => i.mobile).length}, minmax(0, 1fr))` }}>
         {items
           .filter((i) => i.mobile)
           .map((item) => (
@@ -106,7 +106,7 @@ function BottomNav({ items }: { items: NavItem[] }) {
               }
             >
               <item.icon className="size-5" />
-              {item.label.split(' ')[0]}
+              {item.short ?? item.label.split(' ')[0]}
               {item.to === '/notifications' && unreadCount > 0 && (
                 <span className="absolute top-1.5 left-1/2 ml-1.5 rounded-full bg-destructive px-1.5 text-[10px] font-bold text-white">{unreadCount}</span>
               )}
