@@ -3,7 +3,7 @@
  * route are the home points that parents gave for the children confirmed for the month.
  *
  * A rebuild groups homes that are close together into one stop, orders the stops for the
- * shortest depot → stops → school drive, estimates the pick-up and drop-off times and links
+ * shortest drive from the furthest stop to the school, estimates the pick-up and drop-off times and links
  * every confirmed child to their stop. It never runs while a trip of the route is in progress.
  */
 import crypto from 'node:crypto';
@@ -13,7 +13,7 @@ import { haversine } from '../utils/geo.js';
 import { logger } from '../utils/logger.js';
 import { hmToMinutes, monthKey } from '../utils/time.js';
 import { emitToBus } from './realtime.js';
-import { DWELL_SEC, PLANNING_SPEED_KMH, fetchRoadGeometry, optimizeStopOrder, routeMetrics } from './routePlan.service.js';
+import { DWELL_SEC, PLANNING_SPEED_KMH, fetchRoadGeometry, furthestFrom, optimizeStopOrder, routeMetrics } from './routePlan.service.js';
 
 /** Homes closer than this share one stop. */
 export const MERGE_RADIUS_M = 120;
@@ -78,11 +78,11 @@ export async function rebuildFlexibleRoute(routeId, month = monthKey()) {
       if (!route?.flexible) return null;
       if (await tx.trip.findFirst({ where: { routeId, status: 'in_progress' }, select: { id: true } })) return null;
 
-      const start = route.startingPoint;
       const school = route.destination;
       const groups = cluster(await confirmedHomes(tx, routeId, month));
-      const order = optimizeStopOrder(start, groups, school);
-      const ordered = order.map((i) => groups[i]);
+      // No depot: the bus starts at the stop furthest from the school and works its way in.
+      const first = furthestFrom(groups, school);
+      const ordered = first ? optimizeStopOrder(first, groups, school).map((i) => groups[i]) : [];
 
       // Keep the id of an existing stop at (almost) the same place, so history stays linked.
       const free = new Set(route.stops.map((s) => s.id));
@@ -92,16 +92,16 @@ export async function rebuildFlexibleRoute(routeId, month = monthKey()) {
         free.delete(g.id);
       }
 
-      // Times: forward from the morning departure, and from the school in the afternoon.
+      // Times: the first pick-up is at the morning departure; the afternoon starts from the school.
       let t = hmToMinutes(route.morningDeparture) ?? 420;
-      let prev = start;
+      let prev = null;
       for (const g of ordered) {
-        t += travelMin(prev, g);
+        if (prev) t += travelMin(prev, g);
         g.pickupTime = toHm(t);
         t += DWELL_SEC / 60;
         prev = g;
       }
-      const schoolArrival = toHm(t + travelMin(prev, school));
+      const schoolArrival = prev ? toHm(t + travelMin(prev, school)) : route.schoolArrivalTime;
       t = hmToMinutes(route.afternoonDeparture) ?? 960;
       prev = school;
       for (const g of [...ordered].reverse()) {
@@ -148,7 +148,7 @@ export async function rebuildFlexibleRoute(routeId, month = monthKey()) {
         await tx.stop.upsert({ where: { id }, create: { id, routeId, ...data }, update: data });
       }
       await linkChildren();
-      const geometry = await fetchRoadGeometry([start, ...stops, school]);
+      const geometry = await fetchRoadGeometry([...stops, school]);
       const metrics = routeMetrics({ ...route, stops, geometry });
       await tx.route.update({
         where: { id: routeId },

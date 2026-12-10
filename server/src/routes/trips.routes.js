@@ -86,7 +86,7 @@ router.get('/:id', paramId(), async (req, res) => {
   });
   res.json({
     trip,
-    plan: trip.route ? publicPlan(buildPlan(trip.route, trip.direction)) : null,
+    plan: trip.route ? publicPlan(buildPlan(trip.route, trip.direction, trip.startPoint)) : null,
     statuses,
     snapshot: trip.status === 'in_progress' ? await getLiveSnapshot(trip.id) : null,
   });

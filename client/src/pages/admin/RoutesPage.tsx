@@ -80,7 +80,7 @@ export default function RoutesPage() {
                   <p className="line-clamp-2 text-lg leading-tight font-extrabold">{r.name}</p>
                   <p className="text-sm text-muted-foreground">
                     {r.code ? `${r.code} · ` : ''}
-                    {r.startingPoint.name || 'Depot'} → {r.destination.name || 'School'}
+                    {r.stops.length} stop{r.stops.length === 1 ? '' : 's'}{r.flexible ? ' · flexible' : ''} → {r.destination.name || 'School'}
                   </p>
                 </div>
                 <RowActions onDelete={() => setDeleting(r)} />
@@ -154,7 +154,7 @@ function RouteSketch({ route }: { route: Route }) {
   const PAD = 14;
   const shape = useMemo(() => {
     const stops = [...route.stops].sort((a, b) => a.order - b.order);
-    const points: [number, number][] = [route.startingPoint, ...stops, route.destination].map((p) => [p.lat, p.lng]);
+    const points: [number, number][] = [...stops, route.destination].map((p) => [p.lat, p.lng]);
     const line = route.geometry && route.geometry.length > 1 ? route.geometry : points;
     const all = [...line, ...points];
     const midLat = all.reduce((s, p) => s + p[0], 0) / all.length;

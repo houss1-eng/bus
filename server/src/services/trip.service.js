@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { subscribedIn } from './subscription.service.js';
@@ -86,12 +87,21 @@ async function createTripsForDate(tx, key) {
   return created;
 }
 
+/** Where a morning trip starts: the driver's position, or the bus' position from the last 10 minutes. */
+function tripStartPoint(direction, given, bus, now) {
+  if (direction !== 'morning') return null;
+  if (given && Number.isFinite(given.lat) && Number.isFinite(given.lng)) return { lat: given.lat, lng: given.lng };
+  const last = bus.currentLocation;
+  const fresh = bus.lastGpsUpdate && now.getTime() - new Date(bus.lastGpsUpdate).getTime() < 10 * 60000;
+  return fresh && Number.isFinite(last?.lat) && Number.isFinite(last?.lng) ? { lat: last.lat, lng: last.lng } : null;
+}
+
 /**
  * Starts a trip for a bus on its route.
  * Stop schedules are measured from `scheduleBase`: the official departure time when the trip
  * starts within 45 minutes of it, otherwise the actual start time (ad-hoc / demo trips).
  */
-export async function startTrip({ route, bus, direction, mode = 'live', multiplier = 1, actor }) {
+export async function startTrip({ route, bus, direction, mode = 'live', multiplier = 1, startPoint = null, actor }) {
   if (mode === 'demo' && !env.demoMode) throw forbidden('Demo simulation is disabled on this server.');
   if (!bus) throw badRequest('No bus is assigned to this route.');
   if (bus.status === 'maintenance') throw conflict('This bus is under maintenance and cannot start a trip.');
@@ -140,6 +150,9 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
     lastLocation: undefined,
     distanceTravelled: 0,
     studentCount: students.length,
+    // Routes have no depot: the morning route starts where the bus is. Without a position from the
+    // driver's phone, a recent one is used; otherwise the first GPS fix of the trip sets it.
+    startPoint: tripStartPoint(direction, startPoint, bus, now) ?? Prisma.DbNull,
   };
   const trip = existing
     ? await prisma.trip.update({ where: { id: existing.id }, data })

@@ -75,7 +75,7 @@ router.get('/overview', async (req, res) => {
           pickupTime: student.pickupTime,
           dropoffTime: student.dropoffTime,
         },
-        ...ownStopsOnly(student, route, route ? publicPlan(buildPlan(route, activeTrip?.direction ?? defaultDirection)) : null),
+        ...ownStopsOnly(student, route, route ? publicPlan(buildPlan(route, activeTrip?.direction ?? defaultDirection, activeTrip?.startPoint)) : null),
         bus: publicBus(bus, { includeLocation: Boolean(activeTrip) }),
         driver: publicDriver(bus?.driver),
         activeTrip: activeTrip && {

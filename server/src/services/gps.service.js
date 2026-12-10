@@ -69,7 +69,9 @@ export async function getTripState(tripId) {
     driverId: trip.driverId,
     direction: trip.direction,
     mode: trip.mode,
-    plan: buildPlan(trip.route, trip.direction),
+    plan: buildPlan(trip.route, trip.direction, trip.startPoint),
+    route: trip.route,
+    startPoint: trip.startPoint ?? null,
     along: trip.distanceAlong ?? 0,
     visited: new Set(trip.visitedWaypoints ?? []),
     last: last?.timestamp ? { ...last, ts: new Date(last.timestamp).getTime() } : null,
@@ -187,6 +189,12 @@ async function processPoint(tripId, raw, { source, userId, timeScale }) {
   // ── Progress along the route & reached waypoints ─────────────────────
   const newlyReached = [];
   const reliable = p.accuracy == null || p.accuracy <= 100;
+  // A morning trip started without a position starts at its first reliable fix.
+  if (reliable && state.direction === 'morning' && !state.startPoint && state.route) {
+    state.startPoint = { lat: p.lat, lng: p.lng };
+    state.plan = buildPlan(state.route, 'morning', state.startPoint);
+    await prisma.trip.update({ where: { id: tripId }, data: { startPoint: state.startPoint } });
+  }
   if (reliable) {
     const proj = projectOnPath(state.plan.path, p, { prevAlong: state.along });
     state.offRoute = proj.dist > 250;

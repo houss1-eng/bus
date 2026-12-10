@@ -33,7 +33,8 @@ export const CATEGORY_BY_TYPE = {
 export const MESSAGES = {
   trip_started: () => "🚌 Your child's school bus has started its journey!",
   approaching: (minutes, afternoon) =>
-    `🚌 The bus will arrive at your child's ${afternoon ? 'drop-off ' : ''}stop in approximately ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+    `🚌 The bus will arrive at your child's ${afternoon ? 'drop-off ' : ''}stop in approximately ${minutes} minute${minutes === 1 ? '' : 's'}.` +
+    (afternoon ? ' Please be there to meet your child.' : ' Please bring your child down to the pick-up point.'),
   arrived: (afternoon) =>
     afternoon
       ? "📍 The school bus has arrived at your child's drop-off location."

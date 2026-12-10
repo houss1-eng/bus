@@ -8,7 +8,7 @@ import { auditReq } from '../services/audit.service.js';
 import { assignBusToRoute } from '../services/assignment.service.js';
 import { MESSAGES, sendNotifications } from '../services/notification.service.js';
 import { emitToBus } from '../services/realtime.js';
-import { buildPlan, fetchRoadGeometry, optimizeStopOrder, polylineLength, publicPlan, routeMetrics } from '../services/routePlan.service.js';
+import { buildPlan, fetchRoadGeometry, furthestFrom, optimizeStopOrder, polylineLength, publicPlan, routeMetrics } from '../services/routePlan.service.js';
 import { rebuildFlexibleRoute } from '../services/flexRoute.service.js';
 import { monthKey } from '../utils/time.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
@@ -36,7 +36,8 @@ const routeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   code: z.string().trim().max(12).optional().default(''),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().default('#3B82F6'),
-  startingPoint: point,
+  // Routes have no depot any more: accepted from older clients, then dropped.
+  startingPoint: point.nullable().optional(),
   destination: point,
   stops: z.array(stop).max(40).optional().default([]),
   assignedBusId: nullableId.optional().default(null),
@@ -84,9 +85,15 @@ async function prepareRouteData(body) {
     pickupTime: s.pickupTime ?? '',
     dropoffTime: s.dropoffTime ?? '',
   }));
-  const geometry = await fetchRoadGeometry([rest.startingPoint, ...stops, rest.destination]);
+  const geometry = await fetchRoadGeometry([...stops, rest.destination]);
   const metrics = routeMetrics({ ...rest, stops, geometry });
-  return { route: { ...rest, ...metrics, geometry: geometry ?? Prisma.DbNull }, stops, assignedBusId, stopAssignments, notifyParents };
+  return {
+    route: { ...rest, ...metrics, startingPoint: Prisma.DbNull, geometry: geometry ?? Prisma.DbNull },
+    stops,
+    assignedBusId,
+    stopAssignments,
+    notifyParents,
+  };
 }
 
 /** Replaces the stops of a route, keeping the ids of stops that still exist. */
@@ -256,14 +263,16 @@ router.delete('/:id', paramId(), async (req, res) => {
 });
 
 const optimizeSchema = z.object({
-  startingPoint: z.object({ lat: latitude, lng: longitude }),
+  startingPoint: z.object({ lat: latitude, lng: longitude }).nullable().optional(),
   destination: z.object({ lat: latitude, lng: longitude }),
   stops: z.array(z.object({ lat: latitude, lng: longitude })).max(40),
 });
 
 router.post('/optimize', validate(optimizeSchema), (req, res) => {
-  const { startingPoint, destination, stops } = req.body;
+  const { destination, stops } = req.body;
   if (stops.length < 2) throw badRequest('Add at least two stops to optimise the route.');
+  // No depot: the route begins at the stop furthest from the school.
+  const startingPoint = furthestFrom(stops, destination);
   const order = optimizeStopOrder(startingPoint, stops, destination);
   const before = polylineLength([startingPoint, ...stops, destination]);
   const after = polylineLength([startingPoint, ...order.map((i) => stops[i]), destination]);

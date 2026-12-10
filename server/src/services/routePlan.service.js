@@ -15,41 +15,45 @@ export const sortedStops = (route) => [...(route.stops ?? [])].sort((a, b) => (a
 
 /**
  * Builds the measured path and the ordered waypoints of a route for a trip direction.
- *  - morning:   depot → stops → school
- *  - afternoon: school → stops (reversed) → depot
+ * Routes have no depot: a trip starts where the bus is when the driver starts it.
+ *  - morning:   bus start → stops → school (without a trip, the plan starts at the first stop)
+ *  - afternoon: school → stops (reversed)
  */
-export function buildPlan(route, direction = 'morning') {
+export function buildPlan(route, direction = 'morning', startPoint = null) {
   const stamp = route.updatedAt ? new Date(route.updatedAt).getTime() : 0;
-  const cacheKey = `${route.id}:${stamp}:${direction}`;
+  const from = direction === 'morning' && isPoint(startPoint) ? `${startPoint.lat},${startPoint.lng}` : '';
+  const cacheKey = `${route.id}:${stamp}:${direction}:${from}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
-  const plan = computePlan(route, direction);
+  const plan = computePlan(route, direction, startPoint);
   if (cache.size > 300) cache.clear();
   cache.set(cacheKey, plan);
   return plan;
 }
 
-function computePlan(route, direction) {
+const isPoint = (p) => p != null && Number.isFinite(p.lat) && Number.isFinite(p.lng);
+
+function computePlan(route, direction, startPoint = null) {
   const stops = sortedStops(route);
-  const start = route.startingPoint;
   const school = route.destination;
-  const base =
+  // The line from the first stop to the school (road-following when OSRM drew it).
+  const line =
     Array.isArray(route.geometry) && route.geometry.length >= 2
       ? route.geometry.map(([lat, lng]) => ({ lat, lng }))
-      : [start, ...stops, school].map((p) => ({ lat: p.lat, lng: p.lng }));
+      : [...stops, school].map((p) => ({ lat: p.lat, lng: p.lng }));
 
   let waypoints;
   let points;
   if (direction === 'afternoon') {
-    points = [...base].reverse();
+    points = [...line].reverse();
     waypoints = [
       { key: 'school', type: 'school', name: school.name || 'School', lat: school.lat, lng: school.lng, time: route.afternoonDeparture },
       ...[...stops].reverse().map((s) => ({ key: s.id, type: 'stop', stopId: s.id, name: s.name, lat: s.lat, lng: s.lng, time: s.dropoffTime })),
-      { key: 'end', type: 'end', name: start.name || 'Depot', lat: start.lat, lng: start.lng, time: '' },
     ];
   } else {
-    points = base;
+    const start = isPoint(startPoint) ? { lat: startPoint.lat, lng: startPoint.lng } : line[0];
+    points = isPoint(startPoint) ? [start, ...line] : line;
     waypoints = [
-      { key: 'start', type: 'start', name: start.name || 'Depot', lat: start.lat, lng: start.lng, time: route.morningDeparture },
+      { key: 'start', type: 'start', name: 'Bus start', lat: start.lat, lng: start.lng, time: route.morningDeparture },
       ...stops.map((s) => ({ key: s.id, type: 'stop', stopId: s.id, name: s.name, lat: s.lat, lng: s.lng, time: s.pickupTime })),
       { key: 'school', type: 'school', name: school.name || 'School', lat: school.lat, lng: school.lng, time: route.schoolArrivalTime },
     ];
@@ -65,6 +69,13 @@ function computePlan(route, direction) {
   waypoints[waypoints.length - 1].distanceAlong = Math.round(path.length);
 
   return { direction, path, totalDistance: path.length, waypoints };
+}
+
+/** The stop furthest from the school: where a route without a depot begins. */
+export function furthestFrom(points, target) {
+  let best = null;
+  for (const p of points) if (!best || haversine(p, target) > haversine(best, target)) best = p;
+  return best;
 }
 
 /** Client-safe representation of a plan. */

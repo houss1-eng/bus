@@ -28,6 +28,18 @@ import { DelayDialog, GpsPill, StartTripDialog, StudentRow, applyAction, student
 
 export const DRIVER_OVERVIEW_KEY = ['driver', 'overview'] as const;
 
+/** The phone's position, or null after 6 s or when location is off (the first GPS fix is used then). */
+function currentPosition(): Promise<{ lat: number; lng: number } | null> {
+  if (!navigator.geolocation) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve(pos.coords.accuracy <= 200 ? { lat: pos.coords.latitude, lng: pos.coords.longitude } : null),
+      () => resolve(null),
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 },
+    );
+  });
+}
+
 export default function DriverHomePage() {
   const query = useQuery({
     queryKey: DRIVER_OVERVIEW_KEY,
@@ -78,7 +90,11 @@ function DriverReady({ data }: { data: DriverOverview }) {
   const plan = data.plans?.[defaultDirection] ?? null;
 
   const start = useMutation({
-    mutationFn: (opts: { direction: Direction; mode: TripMode; multiplier: number }) => api.post<{ trip: Trip }>('/driver/trips/start', opts),
+    mutationFn: async (opts: { direction: Direction; mode: TripMode; multiplier: number }) => {
+      // Routes have no depot: a live morning trip starts where the phone is.
+      const start = opts.mode === 'live' && opts.direction === 'morning' ? await currentPosition() : null;
+      return api.post<{ trip: Trip }>('/driver/trips/start', { ...opts, ...(start ? { start } : {}) });
+    },
     onSuccess: ({ trip }) => {
       setOpen(false);
       toast.success(`${DIRECTION_LABEL[trip.direction]} trip started — parents have been notified.`);

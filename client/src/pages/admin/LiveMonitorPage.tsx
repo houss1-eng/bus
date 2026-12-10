@@ -29,7 +29,7 @@ import { cn, formatDistance, formatDuration, timeAgo } from '@/lib/utils';
 
 export interface LiveBusEntry {
   bus: Bus;
-  route: { id: string; name: string; code: string; color: string; stops: Stop[]; startingPoint: NamedPoint; destination: NamedPoint } | null;
+  route: { id: string; name: string; code: string; color: string; stops: Stop[]; startingPoint?: NamedPoint | null; destination: NamedPoint } | null;
   plan: Plan | null;
   activeTrip: (Trip & { counts: TripCounts; snapshot: LiveUpdate | null }) | null;
 }

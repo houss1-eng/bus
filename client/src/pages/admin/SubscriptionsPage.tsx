@@ -190,12 +190,12 @@ function useDone(message: string, onClose: () => void) {
   };
 }
 
-/** The route passing closest to a point (by its depot, stops and school). */
+/** The route passing closest to a point (by its stops and school). */
 function nearestRoute(routes: Route[], point: { lat: number; lng: number }) {
   let best: Route | null = null;
   let bestD = Infinity;
   for (const r of routes) {
-    for (const p of [r.startingPoint, ...r.stops, r.destination]) {
+    for (const p of [...r.stops, r.destination]) {
       const d = haversine(p, point);
       if (d < bestD) {
         bestD = d;

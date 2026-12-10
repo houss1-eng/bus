@@ -3,7 +3,7 @@ import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import L from 'leaflet';
 import { Marker, Polyline, Tooltip } from 'react-leaflet';
-import { ArrowDown, ArrowLeft, ArrowUp, Clock, Crosshair, Maximize2, Plus, Save, School, Sparkles, Trash2, TriangleAlert, Warehouse } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Clock, Crosshair, Maximize2, Plus, Save, School, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorState } from '@/components/common/EmptyState';
 import { MultiSelect } from '@/components/common/MultiSelect';
@@ -48,7 +48,6 @@ interface Draft {
   code: string;
   color: string;
   isActive: boolean;
-  startingPoint: Point | null;
   destination: Point | null;
   stops: DraftStop[];
   assignedBusId: string;
@@ -58,7 +57,7 @@ interface Draft {
   /** Stops rebuilt from the confirmed children's home points */
   flexible: boolean;
 }
-type MapMode = 'stop' | 'depot' | 'school' | null;
+type MapMode = 'stop' | 'school' | null;
 
 const COLORS = ['#3B82F6', '#10B981', '#F97316', '#8B5CF6', '#EF4444', '#0EA5E9', '#EAB308', '#EC4899'];
 /** Same planning assumptions as the server: 25 km/h average, 45 s per stop. */
@@ -75,7 +74,6 @@ function draftFromRoute({ route: r, students }: RouteDetail): Draft {
     code: r.code ?? '',
     color: r.color,
     isActive: r.isActive,
-    startingPoint: toPoint(r.startingPoint),
     destination: toPoint(r.destination),
     stops: [...r.stops]
       .sort((a, b) => a.order - b.order)
@@ -88,7 +86,7 @@ function draftFromRoute({ route: r, students }: RouteDetail): Draft {
   };
 }
 
-/** A new route starts from the depot and school of an existing route (usually the same school). */
+/** A new route starts from the school of an existing route (usually the same school). */
 function newDraft(routes: Route[]): Draft {
   const template = routes[0];
   return {
@@ -96,7 +94,6 @@ function newDraft(routes: Route[]): Draft {
     code: '',
     color: COLORS.find((c) => !routes.some((r) => r.color.toLowerCase() === c.toLowerCase())) ?? COLORS[0],
     isActive: true,
-    startingPoint: template ? toPoint(template.startingPoint) : null,
     destination: template ? toPoint(template.destination) : null,
     stops: [],
     assignedBusId: '',
@@ -109,7 +106,6 @@ function newDraft(routes: Route[]): Draft {
 
 function validate(d: Draft): string | null {
   if (d.name.trim().length < 2) return 'Give the route a name.';
-  if (!d.startingPoint) return 'Place the bus depot (starting point) on the map.';
   if (!d.destination) return 'Place the school on the map.';
   if (!d.morningDeparture || !d.schoolArrivalTime || !d.afternoonDeparture) return 'Fill in the three schedule times.';
   if ((hmToMinutes(d.schoolArrivalTime) ?? 0) <= (hmToMinutes(d.morningDeparture) ?? 0)) return 'The school arrival must be after the morning departure.';
@@ -150,7 +146,7 @@ function RouteEditor({ id }: { id: string }) {
     if (next) {
       setDraft(next);
       setInitial(JSON.stringify(next));
-      if (isNew && !next.startingPoint) setMode('depot');
+      if (isNew && !next.destination) setMode('school');
     }
   }, [draft, isNew, routes.data, routes.error, detail.data]);
 
@@ -220,9 +216,6 @@ function RouteEditor({ id }: { id: string }) {
           },
       );
       setSelectedStopId(stopId);
-    } else if (mode === 'depot') {
-      setDraft((d) => d && { ...d, startingPoint: { name: d.startingPoint?.name || 'Bus depot', address: d.startingPoint?.address ?? '', ...at } });
-      setMode(draft?.destination ? null : 'school');
     } else if (mode === 'school') {
       setDraft((d) => d && { ...d, destination: { name: d.destination?.name || 'School', address: d.destination?.address ?? '', ...at } });
       setMode(null);
@@ -232,7 +225,6 @@ function RouteEditor({ id }: { id: string }) {
   const optimize = useMutation({
     mutationFn: (stops: DraftStop[]) =>
       api.post<{ order: number[]; before: number; after: number }>('/routes/optimize', {
-        startingPoint: { lat: draft!.startingPoint!.lat, lng: draft!.startingPoint!.lng },
         destination: { lat: draft!.destination!.lat, lng: draft!.destination!.lng },
         stops: stops.map((s) => ({ lat: s.lat, lng: s.lng })),
       }),
@@ -250,12 +242,13 @@ function RouteEditor({ id }: { id: string }) {
   });
 
   const autoFillTimes = () => {
-    if (!draft?.startingPoint || !draft.destination) return;
+    if (!draft?.destination || draft.stops.length === 0) return;
     const dep = hmToMinutes(draft.morningDeparture);
     const back = hmToMinutes(draft.afternoonDeparture);
     if (dep === null || back === null) return toast.error('Set the morning and afternoon departure times first.');
+    // No depot: the first pick-up is at the morning start.
     let t = dep * 60;
-    let prev: Point = draft.startingPoint;
+    let prev: Point = draft.stops[0];
     const pickups = draft.stops.map((s) => {
       t += haversine(prev, s) / SPEED_MS;
       prev = s;
@@ -284,7 +277,6 @@ function RouteEditor({ id }: { id: string }) {
         name: d.name.trim(),
         code: d.code.trim(),
         color: d.color,
-        startingPoint: d.startingPoint,
         destination: d.destination,
         stops: d.stops.map(({ studentIds: _ids, ...s }) => ({ ...s, name: s.name.trim(), address: s.address.trim() })),
         assignedBusId: d.assignedBusId || null,
@@ -314,8 +306,8 @@ function RouteEditor({ id }: { id: string }) {
 
   // ── Derived values ──────────────────────────────────────────────────
   const metrics = useMemo(() => {
-    if (!draft?.startingPoint || !draft.destination) return null;
-    const pts: Point[] = [draft.startingPoint, ...draft.stops, draft.destination];
+    if (!draft?.destination || draft.stops.length === 0) return null;
+    const pts: Point[] = [...draft.stops, draft.destination];
     let dist = 0;
     for (let i = 1; i < pts.length; i++) dist += haversine(pts[i - 1], pts[i]);
     return { dist, min: Math.max(1, Math.round((dist / SPEED_MS + draft.stops.length * DWELL_SEC) / 60)) };
@@ -327,11 +319,10 @@ function RouteEditor({ id }: { id: string }) {
   const linePoints = useMemo<[number, number][]>(
     () =>
       draft
-        ? [draft.startingPoint, ...draft.stops, draft.destination].filter((p): p is Point => Boolean(p)).map((p) => [p.lat, p.lng])
+        ? [...draft.stops, draft.destination].filter((p): p is Point => Boolean(p)).map((p) => [p.lat, p.lng])
         : [],
     [draft],
   );
-  const depotIcon = useMemo(() => stopIcon('D', { color: '#142D4E' }), []);
   const schoolIcon = useMemo(() => emojiIcon('🏫', { size: 30 }), []);
 
   const fit = () => {
@@ -365,11 +356,9 @@ function RouteEditor({ id }: { id: string }) {
   const modeHint =
     mode === 'stop'
       ? 'Click the map to add a stop. Press Esc or “Done” when finished.'
-      : mode === 'depot'
-        ? 'Click the map where the bus starts its morning trip (the depot).'
-        : mode === 'school'
-          ? 'Click the map to place the school.'
-          : null;
+      : mode === 'school'
+        ? 'Click the map to place the school.'
+        : null;
 
   return (
     <div className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
@@ -384,23 +373,6 @@ function RouteEditor({ id }: { id: string }) {
               <Polyline positions={linePoints} pathOptions={{ color: '#ffffff', weight: 8, opacity: 0.85, lineCap: 'round', lineJoin: 'round' }} interactive={false} />
               <Polyline positions={linePoints} pathOptions={{ color: draft.color, weight: 4, dashArray: '8 8', lineCap: 'round', lineJoin: 'round' }} interactive={false} />
             </>
-          )}
-          {draft.startingPoint && (
-            <Marker
-              position={[draft.startingPoint.lat, draft.startingPoint.lng]}
-              icon={depotIcon}
-              draggable
-              eventHandlers={{
-                dragend: (e) => {
-                  const { lat, lng } = (e.target as L.Marker).getLatLng();
-                  setDraft((d) => d && d.startingPoint && { ...d, startingPoint: { ...d.startingPoint, lat: round6(lat), lng: round6(lng) } });
-                },
-              }}
-            >
-              <Tooltip direction="top" className="stop-tooltip">
-                {draft.startingPoint.name || 'Bus depot'}
-              </Tooltip>
-            </Marker>
           )}
           {draft.destination && (
             <Marker
@@ -451,9 +423,6 @@ function RouteEditor({ id }: { id: string }) {
               <Plus /> {mode === 'stop' ? 'Done' : 'Add stops'}
             </MapButton>
           )}
-          <MapButton label="Place the bus depot" onClick={() => setMode(mode === 'depot' ? null : 'depot')} active={mode === 'depot'}>
-            <Warehouse /> Depot
-          </MapButton>
           <MapButton label="Place the school" onClick={() => setMode(mode === 'school' ? null : 'school')} active={mode === 'school'}>
             <School /> School
           </MapButton>
@@ -521,13 +490,13 @@ function RouteEditor({ id }: { id: string }) {
           <Section
             title="Schedule"
             action={
-              <Button variant="outline" size="sm" onClick={autoFillTimes} disabled={!draft.startingPoint || !draft.destination || draft.stops.length === 0}>
+              <Button variant="outline" size="sm" onClick={autoFillTimes} disabled={!draft.destination || draft.stops.length === 0}>
                 <Clock /> Auto-fill times
               </Button>
             }
           >
             <div className="grid grid-cols-3 items-end gap-3">
-              <Field label="Morning start" htmlFor="r-dep">
+              <Field label="First pick-up" htmlFor="r-dep">
                 <Input id="r-dep" type="time" value={draft.morningDeparture} onChange={(e) => update({ morningDeparture: e.target.value })} />
               </Field>
               <Field label="School arrival" htmlFor="r-arr">
@@ -540,7 +509,7 @@ function RouteEditor({ id }: { id: string }) {
             {metrics && (
               <p className="text-xs text-muted-foreground">
                 Straight-line estimate: about <span className="font-semibold text-foreground">{formatDistance(metrics.dist)}</span> and{' '}
-                <span className="font-semibold text-foreground">{metrics.min} min</span> from the depot to school.
+                <span className="font-semibold text-foreground">{metrics.min} min</span> from the first stop to school.
               </p>
             )}
           </Section>
@@ -565,15 +534,7 @@ function RouteEditor({ id }: { id: string }) {
             )}
           </Section>
 
-          <Section title="Depot and school">
-            <PointRow
-              icon={<Warehouse />}
-              label="Bus depot (start)"
-              point={draft.startingPoint}
-              placing={mode === 'depot'}
-              onPlace={() => setMode(mode === 'depot' ? null : 'depot')}
-              onName={(name) => setDraft((d) => d && d.startingPoint && { ...d, startingPoint: { ...d.startingPoint, name } })}
-            />
+          <Section title="School">
             <PointRow
               icon={<School />}
               label="School"
@@ -611,7 +572,7 @@ function RouteEditor({ id }: { id: string }) {
                   size="sm"
                   onClick={() => optimize.mutate(draft.stops)}
                   loading={optimize.isPending}
-                  disabled={draft.stops.length < 2 || !draft.startingPoint || !draft.destination}
+                  disabled={draft.stops.length < 2 || !draft.destination}
                 >
                   <Sparkles /> Optimise order
                 </Button>

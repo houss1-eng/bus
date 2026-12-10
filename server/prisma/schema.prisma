@@ -174,7 +174,8 @@ model Route {
   code               String   @default("")
   color              String   @default("#3B82F6")
   // { name, address, lat, lng }
-  startingPoint      Json
+  // No longer used: a trip starts where the bus is when the driver starts it
+  startingPoint      Json?
   // The school: { name, address, lat, lng }
   destination        Json
   stops              Stop[]
@@ -234,6 +235,8 @@ model Trip {
   scheduleBase      DateTime?
   status            TripStatus    @default(scheduled)
   mode              TripMode      @default(live)
+  // Where the bus was when the trip started (the route has no depot)
+  startPoint        Json?
   lastLocation      Json?
   distanceAlong     Int           @default(0)
   visitedWaypoints  String[]      @default([])

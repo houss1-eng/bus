@@ -26,14 +26,15 @@ export function TripTimeline({
 
   return (
     <ol className="relative">
-      {plan.waypoints.map((wp, i) => {
+      {/* Routes have no depot: the timeline runs from the first stop (or the school) on. */}
+      {plan.waypoints.filter((wp) => wp.type !== 'start' && wp.type !== 'end').map((wp, i, shown) => {
         const p = byKey.get(wp.key);
         const reached = Boolean(p?.reached);
         const isNext = progress?.nextWaypointKey === wp.key;
         const mine = wp.stopId != null && wp.stopId === highlightStopId;
         const eta = p && !p.reached && base != null ? new Date(base + p.etaSec * 1000) : null;
         const mins = eta ? Math.max(0, Math.round((eta.getTime() - now) / 60000)) : null;
-        const last = i === plan.waypoints.length - 1;
+        const last = i === shown.length - 1;
         const number = wp.type === 'stop' ? (plan.direction === 'afternoon' ? stops.length - stops.indexOf(wp) : stops.indexOf(wp) + 1) : null;
         const icon = wp.type === 'school' ? '🏫' : mine ? '📍' : wp.type === 'stop' ? number : 'D';
         return (

@@ -32,14 +32,12 @@ export function WaypointMarkers({
   reachedKeys,
   highlightStopIds = [],
   color = '#3B82F6',
-  showDepot = true,
   times,
 }: {
   plan: Plan;
   reachedKeys?: Set<string>;
   highlightStopIds?: string[];
   color?: string;
-  showDepot?: boolean;
   /** Optional label per waypoint key (e.g. "ETA 07:24") shown in the tooltip. */
   times?: Record<string, string>;
 }) {
@@ -79,14 +77,8 @@ export function WaypointMarkers({
             </Marker>
           );
         }
-        if (!showDepot) return null;
-        return (
-          <Marker key={wp.key} position={[wp.lat, wp.lng]} icon={stopIcon('D', { color: '#142D4E' })}>
-            <Tooltip direction="top" className="stop-tooltip">
-              {wp.name}
-            </Tooltip>
-          </Marker>
-        );
+        // Routes have no depot: the start is only where the bus happened to be.
+        return null;
       })}
     </>
   );

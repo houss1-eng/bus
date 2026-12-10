@@ -64,7 +64,8 @@ export interface RouteRef {
 
 export interface Route extends RouteRef {
   code: string;
-  startingPoint: NamedPoint;
+  /** Routes have no depot any more (null on routes saved since) */
+  startingPoint?: NamedPoint | null;
   destination: NamedPoint;
   stops: Stop[];
   assignedBusId: string | null;
@@ -302,7 +303,8 @@ export interface PublicRoute {
   name: string;
   code: string;
   color: string;
-  startingPoint: NamedPoint;
+  /** Routes have no depot any more (null on routes saved since) */
+  startingPoint?: NamedPoint | null;
   destination: NamedPoint;
   stops: Stop[];
   morningDeparture: string;

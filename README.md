@@ -53,7 +53,7 @@ Sign in as the administrator in one tab, the driver (`driver@schoolbus.com`) in 
 | --- | --- | --- | --- |
 | 1 | Admin | Buses, Drivers, Parents, Students | **Add bus**, **Add driver**, **Add parent**, **Add student**. |
 | 2 | Admin | Students | Pick each student's parents in the student form (or the children in a parent's form). |
-| 3 | Admin | Routes → **New route** | Click the map to add stops, place the depot and the school, then **Optimise order** and **Auto-fill times**. Assign students to stops and choose the bus; the bus's driver drives the route. |
+| 3 | Admin | Routes → **New route** | Place the school, then either turn on **Flexible route** (stops come from the parents' pick-up points) or click the map to add stops, then **Optimise order** and **Auto-fill times**. Assign students to stops and choose the bus; the bus's driver drives the route. |
 | 4 | Driver | My trip | Sees today's route, its stops and the students at each stop. |
 | 5 | Driver | My trip | Taps **START TRIP**, chooses *Morning · to school* or *Afternoon · home*, and **Live GPS** (or **Demo**, see below). |
 | 6 | Driver's phone | | Sends its position every few seconds. The screen stays on and nothing else needs to be tapped while driving. |
@@ -80,7 +80,7 @@ These are sent automatically:
 | When | Message |
 | --- | --- |
 | The driver starts the trip | 🚌 Your child's school bus has started its journey! |
-| The bus is `GPS_APPROACH_MINUTES` (5) minutes from the child's stop | 🚌 The bus will arrive at your child's stop in approximately 5 minutes. |
+| The bus is `GPS_APPROACH_MINUTES` (5) minutes from the child's stop, by the driver's live position and speed | 🚌 The bus will arrive at your child's stop in approximately 5 minutes. Please bring your child down to the pick-up point. |
 | The bus reaches the stop | 📍 The school bus has arrived at your child's pickup location. |
 | The driver marks the child on board | ✅ Your child has safely boarded the school bus. |
 | The bus approaches the school (morning trips) | 🏫 Your child's bus is approaching the school. |
@@ -89,7 +89,7 @@ These are sent automatically:
 | An administrator changes the route | 🔔 The school bus route has been modified. |
 | The trip ends | ✅ The school bus trip has been completed. |
 
-Afternoon trips use the matching wording, such as *…your child's drop-off stop…* and *…dropped off at their stop.* Drivers can also send a delay notice with **Report a delay**, and administrators can send announcements, delays, route and schedule changes from **Send notifications**.
+Afternoon trips use the matching wording, such as *…your child's drop-off stop… Please be there to meet your child.* and *…dropped off at their stop.* Drivers can also send a delay notice with **Report a delay**, and administrators can send announcements, delays, route and schedule changes from **Send notifications**.
 
 Parents only receive notifications about their own children, and a notification names a child by first name only. Notifications are delivered:
 
@@ -109,12 +109,14 @@ Parents ask for the bus month by month, and the school decides who rides:
 
 ## Flexible routes
 
+Routes have no depot. A morning trip starts where the bus is: when the driver presses **Start trip**, the phone's position becomes the start of the route. If the phone has no fix yet, the first GPS position of the trip is used. The *First pick-up* time is when the bus is due at the first stop, and afternoon trips start at the school.
+
 A route is either **fixed**, with stops the administrator draws in the route editor, or **flexible**, turned on with the *Flexible route* switch in the route editor (the default for new routes). The stops of a flexible route are the pick-up points of the children confirmed for the current month:
 
-- Points less than 120 m apart share one stop. The stops are ordered for the shortest drive from the depot to the school, using the same optimisation as *Optimise order*.
+- Points less than 120 m apart share one stop. The stops are ordered for the shortest drive from the stop furthest from the school to the school, using the same optimisation as *Optimise order*.
 - Pick-up and drop-off times are estimated from the morning and afternoon departures (25 km/h on streets about 1.3 times the straight distance, 45 s per stop). The school arrival time follows from them.
 - The route is rebuilt when a child is confirmed or cancelled for the current month, before each trip starts, and every new day, which also covers the start of a month. It is never changed while one of its trips is in progress. With `OSRM_URL` set, the line follows the roads.
-- Stops are named *Stop 1*, *Stop 2*… with the parent's landmark as their address. On a flexible route a parent sees only their own child's stop, the depot and the school, not the other stops or the route line, because those are other families' homes. The driver and administrators see the whole route.
+- Stops are named *Stop 1*, *Stop 2*… with the parent's landmark as their address. On a flexible route a parent sees only their own child's stop and the school, not the other stops or the route line, because those are other families' homes. The driver and administrators see the whole route.
 
 Requests for next month are confirmed ahead of time, but the route changes only when that month starts. Until then, those children are listed on the driver's **My students** page under *Stop planned at the start of the month*.
 

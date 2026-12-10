@@ -44,7 +44,13 @@ router.get('/overview', async (req, res) => {
     todayTrips,
     activeTrip: activeTrip && { ...activeTrip, snapshot: await getLiveSnapshot(activeTrip.id) },
     statuses,
-    plans: route ? { morning: publicPlan(buildPlan(route, 'morning')), afternoon: publicPlan(buildPlan(route, 'afternoon')) } : null,
+    plans: route
+      ? {
+          // A running morning trip starts where the bus was when the driver started it.
+          morning: publicPlan(buildPlan(route, 'morning', activeTrip?.direction === 'morning' ? activeTrip.startPoint : null)),
+          afternoon: publicPlan(buildPlan(route, 'afternoon')),
+        }
+      : null,
   });
 });
 
@@ -98,6 +104,8 @@ const startSchema = z.object({
   direction: z.enum(['morning', 'afternoon']),
   mode: z.enum(['live', 'demo']).default('live'),
   multiplier: z.number().min(1).max(4).optional().default(1),
+  // Where the phone is when the driver starts: the route starts there (there is no depot).
+  start: z.object({ lat: latitude, lng: longitude }).optional(),
 });
 
 router.post('/trips/start', validate(startSchema), async (req, res) => {
@@ -105,7 +113,8 @@ router.post('/trips/start', validate(startSchema), async (req, res) => {
   if (!bus) throw badRequest('No bus is assigned to you yet. Please contact the school administration.');
   if (!bus.route) throw badRequest('Your bus has no route assigned yet. Please contact the school administration.');
   if (req.body.mode === 'demo' && !env.demoMode) throw badRequest('Demo simulation is not available on this server.');
-  const trip = await startTrip({ route: bus.route, bus, ...req.body, actor: req.user });
+  const { start, ...options } = req.body;
+  const trip = await startTrip({ route: bus.route, bus, ...options, startPoint: start ?? null, actor: req.user });
   res.status(201).json({ trip });
 });
 
