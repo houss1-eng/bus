@@ -132,6 +132,7 @@ export function StartTripDialog({
   open,
   onOpenChange,
   defaultDirection,
+  done = new Set(),
   demoAvailable,
   onStart,
   loading,
@@ -139,13 +140,16 @@ export function StartTripDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   defaultDirection: Direction;
+  /** Directions already driven today (one morning and one afternoon trip a day) */
+  done?: Set<Direction>;
   demoAvailable: boolean;
   onStart: (opts: { direction: Direction; mode: TripMode; multiplier: number }) => void;
   loading: boolean;
 }) {
-  const [direction, setDirection] = useState<Direction>(defaultDirection);
+  const [direction, setDirection] = useState<Direction>(done.has(defaultDirection) ? (defaultDirection === 'morning' ? 'afternoon' : 'morning') : defaultDirection);
   const [mode, setMode] = useState<TripMode>('live');
   const [multiplier, setMultiplier] = useState(2);
+  const blocked = done.has(direction) && mode === 'live';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -163,10 +167,12 @@ export function StartTripDialog({
               className={cn(
                 'flex flex-col items-center gap-2 rounded-2xl border-2 p-4 text-sm font-bold transition',
                 direction === d ? 'border-sky bg-sky/10' : 'border-border hover:bg-accent',
+                done.has(d) && 'opacity-60',
               )}
             >
               {d === 'morning' ? <Sunrise className="size-7 text-amber-500" /> : <Sunset className="size-7 text-orange-500" />}
               {d === 'morning' ? 'Morning · to school' : 'Afternoon · home'}
+              {done.has(d) && <span className="text-xs font-semibold text-muted-foreground">Done today</span>}
             </button>
           ))}
         </div>
@@ -216,8 +222,8 @@ export function StartTripDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button variant="sun" size="lg" loading={loading} onClick={() => onStart({ direction, mode, multiplier })}>
-            Start {direction} trip
+          <Button variant="sun" size="lg" loading={loading} disabled={blocked} onClick={() => onStart({ direction, mode, multiplier })}>
+            {blocked ? `${direction === 'morning' ? 'Morning' : 'Afternoon'} trip done today` : `Start ${direction} trip`}
           </Button>
         </DialogFooter>
       </DialogContent>

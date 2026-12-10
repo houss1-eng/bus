@@ -6,6 +6,7 @@ import { emitToBus } from './realtime.js';
 import { markTripOffline } from './gps.service.js';
 import { ensureTripsForDate } from './trip.service.js';
 import { rebuildAllFlexibleRoutes } from './flexRoute.service.js';
+import { sendRideReminders } from './ride.service.js';
 import { resumeDemoSimulations } from './simulator.service.js';
 
 /** Marks buses of running trips as offline when their GPS stops reporting. */
@@ -42,6 +43,8 @@ export async function startBackgroundJobs() {
   await resumeDemoSimulations();
 
   setInterval(() => checkStaleBuses().catch((err) => logger.warn(`Stale check failed: ${err.message}`)), 10000);
+  // Reminders an hour before the bus (also sent by GET /api/cron/tick on serverless hosts).
+  setInterval(() => sendRideReminders().catch((err) => logger.warn(`Ride reminders failed: ${err.message}`)), 60000);
   setInterval(async () => {
     const day = dateKey();
     if (day === currentDay) return;

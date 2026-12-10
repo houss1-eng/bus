@@ -7,6 +7,7 @@ import { idSchema, latitude, longitude, paramId, validate } from '../middleware/
 import { getLiveSnapshot, ingestLocation } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
 import { openMonths, subscribedIn } from '../services/subscription.service.js';
+import { absentIds, ridersToday, tripStopOrder } from '../services/ride.service.js';
 import { endTrip, ensureTripsForDate, reportDelay, startTrip, updateStudentStatus } from '../services/trip.service.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { stopsInclude } from '../utils/serializers.js';
@@ -37,21 +38,38 @@ router.get('/overview', async (req, res) => {
       : [],
   ]);
   const statuses = activeTrip ? await prisma.studentTripStatus.findMany({ where: { tripId: activeTrip.id } }) : [];
+  // Children whose parents said they are not riding today, per direction.
+  const today = dateKey();
+  const absentToday = {};
+  for (const direction of ['morning', 'afternoon']) absentToday[direction] = [...(await absentIds(today, direction, students.map((s) => s.id)))];
+  const planFor = (direction) => {
+    // A running trip: its own start and stops. Otherwise today's circuit without the absent children.
+    if (activeTrip?.direction === direction) return buildPlan(route, direction, activeTrip.startPoint, activeTrip.stopOrder);
+    const riding = students.filter((s) => !absentToday[direction].includes(s.id));
+    return buildPlan(route, direction, null, tripStopOrder(route, direction, riding));
+  };
   res.json({
     bus: busData,
     route,
     students,
+    absentToday,
     todayTrips,
     activeTrip: activeTrip && { ...activeTrip, snapshot: await getLiveSnapshot(activeTrip.id) },
     statuses,
-    plans: route
-      ? {
-          // A running morning trip starts where the bus was when the driver started it.
-          morning: publicPlan(buildPlan(route, 'morning', activeTrip?.direction === 'morning' ? activeTrip.startPoint : null)),
-          afternoon: publicPlan(buildPlan(route, 'afternoon')),
-        }
-      : null,
+    plans: route ? { morning: publicPlan(planFor('morning')), afternoon: publicPlan(planFor('afternoon')) } : null,
   });
+});
+
+/** Today's fastest circuit from where the driver is now (before starting the trip). */
+router.get('/preview', validate(z.object({ direction: z.enum(['morning', 'afternoon']), lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }), 'query'), async (req, res) => {
+  const bus = await prisma.bus.findUnique({ where: { driverId: req.user.id }, include: { route: { include: stopsInclude } } });
+  if (!bus?.route) return res.json({ plan: null });
+  // Validated above; Express 5 keeps req.query as text.
+  const direction = req.query.direction;
+  const start = direction === 'morning' ? { lat: Number(req.query.lat), lng: Number(req.query.lng) } : null;
+  const { riding } = await ridersToday(bus.route.id, direction);
+  const order = tripStopOrder(bus.route, direction, riding, start);
+  res.json({ plan: publicPlan(buildPlan(bus.route, direction, start, order)) });
 });
 
 /** The children with a confirmed bus subscription on this driver's route, for a month. */

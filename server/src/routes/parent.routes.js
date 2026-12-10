@@ -7,9 +7,11 @@ import { auditReq } from '../services/audit.service.js';
 import { getLiveSnapshot } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
 import { notifyAdminsOfRequest, openMonths } from '../services/subscription.service.js';
+import { rideToday, setRide } from '../services/ride.service.js';
+import { ensureTripsForDate } from '../services/trip.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { publicBus, publicDriver, publicRoute, stopsInclude } from '../utils/serializers.js';
-import { dateKey, monthLabel, zonedParts } from '../utils/time.js';
+import { dateKey, monthKey, monthLabel, zonedParts } from '../utils/time.js';
 
 const router = Router();
 
@@ -45,6 +47,8 @@ router.get('/overview', async (req, res) => {
     },
   });
   const today = dateKey();
+  // Today's trips exist even when the driver has not opened the app yet (the parent's "Today" card).
+  await ensureTripsForDate(today);
   const defaultDirection = zonedParts().hour < 12 ? 'morning' : 'afternoon';
 
   const children = await Promise.all(
@@ -75,7 +79,7 @@ router.get('/overview', async (req, res) => {
           pickupTime: student.pickupTime,
           dropoffTime: student.dropoffTime,
         },
-        ...ownStopsOnly(student, route, route ? publicPlan(buildPlan(route, activeTrip?.direction ?? defaultDirection, activeTrip?.startPoint)) : null),
+        ...ownStopsOnly(student, route, route ? publicPlan(buildPlan(route, activeTrip?.direction ?? defaultDirection, activeTrip?.startPoint, activeTrip?.stopOrder)) : null),
         bus: publicBus(bus, { includeLocation: Boolean(activeTrip) }),
         driver: publicDriver(bus?.driver),
         activeTrip: activeTrip && {
@@ -91,6 +95,8 @@ router.get('/overview', async (req, res) => {
         },
         tripStatus,
         today: todayTrips.map((t) => ({ ...t, studentStatus: todayStatuses.find((s) => s.tripId === t.id) ?? null })),
+        // "Not riding today" for the morning and afternoon trips.
+        rideToday: route ? await rideToday(student, todayTrips) : null,
       };
     }),
   );
@@ -144,6 +150,20 @@ router.get('/children/:id/history', paramId(), async (req, res) => {
     },
   });
 });
+
+/** The parent says their child is (absent=false) or is not (absent=true) taking today's trip. */
+router.post(
+  '/children/:id/ride',
+  paramId(),
+  validate(z.object({ direction: z.enum(['morning', 'afternoon']), absent: z.boolean() })),
+  async (req, res) => {
+    await ownChild(req);
+    const student = await prisma.student.findUnique({ where: { id: req.params.id }, include: { parents: { select: { id: true } } } });
+    const subscribed = await prisma.subscription.findFirst({ where: { studentId: student.id, month: monthKey(), status: 'approved' }, select: { id: true } });
+    if (!subscribed) throw badRequest('Your child has no confirmed bus subscription this month.');
+    res.json(await setRide({ student, direction: req.body.direction, absent: req.body.absent, actor: req.user }));
+  },
+);
 
 router.patch(
   '/children/:id',

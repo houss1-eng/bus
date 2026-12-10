@@ -19,10 +19,10 @@ import { useBusTracking } from '@/hooks/useBusTracking';
 import { useDriverGps } from '@/hooks/useDriverGps';
 import { useNow } from '@/hooks/useNow';
 import { useWakeLock } from '@/hooks/useWakeLock';
-import { api } from '@/lib/api';
+import { api, qs } from '@/lib/api';
 import { haversine } from '@/lib/geo';
 import { DIRECTION_LABEL } from '@/lib/labels';
-import type { Direction, DriverOverview, DriverStudent, StudentAction, Trip, TripMode, Waypoint } from '@/lib/types';
+import type { Direction, DriverOverview, DriverStudent, Plan, StudentAction, Trip, TripMode, Waypoint } from '@/lib/types';
 import { cn, firstName, formatDistance, formatDuration, formatTime } from '@/lib/utils';
 import { DelayDialog, GpsPill, StartTripDialog, StudentRow, applyAction, studentAction } from './driverParts';
 
@@ -87,7 +87,21 @@ function DriverReady({ data }: { data: DriverOverview }) {
 
   const nextScheduled = data.todayTrips.find((t) => t.status === 'scheduled');
   const defaultDirection: Direction = nextScheduled?.direction ?? (new Date().getHours() < 12 ? 'morning' : 'afternoon');
-  const plan = data.plans?.[defaultDirection] ?? null;
+  // One morning and one afternoon trip a day: a direction already done can't be started again.
+  const done = new Set(data.todayTrips.filter((t) => t.status === 'completed' && t.mode === 'live').map((t) => t.direction));
+  const absentNow = new Set(data.absentToday?.[defaultDirection] ?? []);
+
+  // Today's fastest circuit from where the phone is (morning), without the stops of absent children.
+  const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
+  useEffect(() => {
+    if (defaultDirection === 'morning') currentPosition().then(setHere);
+  }, [defaultDirection]);
+  const preview = useQuery({
+    queryKey: ['driver', 'preview', defaultDirection, here?.lat, here?.lng, data.absentToday?.[defaultDirection]?.join(',')],
+    queryFn: () => api.get<{ plan: Plan | null }>(`/driver/preview${qs({ direction: defaultDirection, lat: here!.lat, lng: here!.lng })}`),
+    enabled: Boolean(here && route),
+  });
+  const plan = preview.data?.plan ?? data.plans?.[defaultDirection] ?? null;
 
   const start = useMutation({
     mutationFn: async (opts: { direction: Direction; mode: TripMode; multiplier: number }) => {
@@ -183,7 +197,10 @@ function DriverReady({ data }: { data: DriverOverview }) {
                 </BaseMap>
               </div>
               <div className="flex items-center justify-between gap-2 p-4 text-sm">
-                <span className="font-semibold">{route.name}</span>
+                <span className="font-semibold">
+                  {route.name}
+                  {preview.data?.plan && <span className="block text-xs font-normal text-muted-foreground">Fastest circuit from where you are</span>}
+                </span>
                 <span className="text-muted-foreground">
                   {formatDistance(route.distance)} · ~{route.estimatedDuration} min
                 </span>
@@ -205,11 +222,17 @@ function DriverReady({ data }: { data: DriverOverview }) {
                       <span className="ml-auto text-xs font-medium text-muted-foreground">{stop.pickupTime}</span>
                     </p>
                     <div className="flex flex-wrap gap-1.5 pl-8">
-                      {(byStop.get(stop.id) ?? []).map((s) => (
-                        <Badge key={s.id} variant="secondary">
-                          {s.fullName}
-                        </Badge>
-                      ))}
+                      {(byStop.get(stop.id) ?? []).map((s) =>
+                        absentNow.has(s.id) ? (
+                          <Badge key={s.id} variant="danger" title="The parents said this child is not riding today">
+                            <span className="line-through">{s.fullName}</span> · not riding
+                          </Badge>
+                        ) : (
+                          <Badge key={s.id} variant="secondary">
+                            {s.fullName}
+                          </Badge>
+                        ),
+                      )}
                       {!byStop.get(stop.id)?.length && <span className="text-xs text-muted-foreground">No students</span>}
                     </div>
                   </div>
@@ -224,6 +247,7 @@ function DriverReady({ data }: { data: DriverOverview }) {
         open={open}
         onOpenChange={setOpen}
         defaultDirection={defaultDirection}
+        done={done}
         demoAvailable={config.demoMode}
         onStart={(o) => start.mutate(o)}
         loading={start.isPending}

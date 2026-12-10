@@ -1,8 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
+import { stopsInclude } from '../utils/serializers.js';
 import { env } from '../config/env.js';
 import { subscribedIn } from './subscription.service.js';
 import { rebuildFlexibleRoute } from './flexRoute.service.js';
+import { ridersToday, tripStopOrder } from './ride.service.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { dateKey, formatHM, zonedDate } from '../utils/time.js';
 import { audit } from './audit.service.js';
@@ -117,17 +119,26 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
     where: { routeId: route.id, scheduledDate: today, direction, status: 'scheduled' },
     orderBy: { kind: 'asc' }, // "scheduled" before "extra"
   });
+  // One morning trip and one afternoon trip a day (simulated demo trips aside).
+  if (mode === 'live' && !existing) {
+    const done = await prisma.trip.findFirst({
+      where: { routeId: route.id, scheduledDate: today, direction, mode: 'live', status: 'completed' },
+      select: { id: true },
+    });
+    if (done) throw conflict(`Today's ${direction} trip is already done. There is one morning trip and one afternoon trip a day.`);
+  }
 
   const now = new Date();
   const scheduledAt = zonedDate(today, scheduledStart);
   const scheduleBase = Math.abs(now.getTime() - scheduledAt.getTime()) <= 45 * 60000 ? scheduledAt : now;
   // A flexible route gets its stops from this month's confirmed children before it starts.
   if (route.flexible) await rebuildFlexibleRoute(route.id, today.slice(0, 7));
-  // Only children with a confirmed bus subscription for this month ride (and are notified).
-  const students = await prisma.student.findMany({
-    where: { routeId: route.id, isActive: true, ...subscribedIn(today.slice(0, 7)) },
-    include: { parents: { select: { id: true } } },
-  });
+  // Only children with a confirmed bus subscription for this month are on the trip; those their
+  // parents reported as not riding today are listed as absent and the bus skips their stop.
+  const { students, riding, absent } = await ridersToday(route.id, direction, today);
+  const fresh = await prisma.route.findUnique({ where: { id: route.id }, include: stopsInclude });
+  const start = tripStartPoint(direction, startPoint, bus, now);
+  const stopOrder = tripStopOrder(fresh ?? route, direction, riding, start);
 
   const data = {
     busId: bus.id,
@@ -149,14 +160,16 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
     delayReportedAt: null,
     lastLocation: undefined,
     distanceTravelled: 0,
-    studentCount: students.length,
+    studentCount: riding.length,
     // Routes have no depot: the morning route starts where the bus is. Without a position from the
     // driver's phone, a recent one is used; otherwise the first GPS fix of the trip sets it.
-    startPoint: tripStartPoint(direction, startPoint, bus, now) ?? Prisma.DbNull,
+    startPoint: start ?? Prisma.DbNull,
+    // The stops with children riding, in the fastest order from where the bus starts.
+    stopOrder,
   };
   const trip = existing
     ? await prisma.trip.update({ where: { id: existing.id }, data })
-    : await prisma.trip.create({ data: { ...data, kind: 'extra' } });
+    : await prisma.trip.create({ data: { ...data, kind: mode === 'live' ? 'scheduled' : 'extra' } });
 
   if (students.length) {
     await prisma.studentTripStatus.createMany({
@@ -164,6 +177,7 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
         studentId: s.id,
         tripId: trip.id,
         stopId: direction === 'morning' ? s.pickupStopId : s.dropoffStopId ?? s.pickupStopId,
+        ...(absent.has(s.id) ? { pickupStatus: 'absent' } : {}),
       })),
       skipDuplicates: true,
     });
@@ -173,7 +187,7 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
   dropTripState(trip.id);
 
   await notifyParentsGrouped(
-    students.map((s) => ({
+    riding.map((s) => ({
       student: s,
       type: 'trip_started',
       message: MESSAGES.trip_started(),

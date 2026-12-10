@@ -1,0 +1,30 @@
+# Wakes the app every 5 minutes on Vercel, where nothing runs between requests:
+# ride reminders an hour before the bus, daily trips, flexible routes, offline buses.
+# Needs the repository secret CRON_SECRET (the same value as on Vercel). Optional
+# repository variable APP_URL (defaults to the production site).
+name: Scheduled tick
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call /api/cron/tick
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ vars.APP_URL || 'https://schoolbus-connect.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::warning::The CRON_SECRET repository secret is not set: nothing to do."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$APP_URL/api/cron/tick"

@@ -94,7 +94,7 @@ router.get('/live', async (_req, res) => {
           startingPoint: route.startingPoint,
           destination: route.destination,
         },
-        plan: planRoute ? publicPlan(buildPlan(planRoute, trip?.direction ?? 'morning', trip?.startPoint)) : null,
+        plan: planRoute ? publicPlan(buildPlan(planRoute, trip?.direction ?? 'morning', trip?.startPoint, trip?.stopOrder)) : null,
         activeTrip: trip && {
           ...trip,
           route: undefined,

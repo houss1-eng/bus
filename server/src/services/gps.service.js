@@ -16,7 +16,7 @@ import { HttpError, badRequest, forbidden } from '../utils/errors.js';
 import { formatHM } from '../utils/time.js';
 import { logger } from '../utils/logger.js';
 import { stopsInclude } from '../utils/serializers.js';
-import { buildPlan, computeProgress } from './routePlan.service.js';
+import { buildPlan, computeProgress, optimizeStopOrder } from './routePlan.service.js';
 import { emitToBus } from './realtime.js';
 import { MESSAGES, notifyParentsGrouped, studentForNotify } from './notification.service.js';
 
@@ -69,9 +69,10 @@ export async function getTripState(tripId) {
     driverId: trip.driverId,
     direction: trip.direction,
     mode: trip.mode,
-    plan: buildPlan(trip.route, trip.direction, trip.startPoint),
+    plan: buildPlan(trip.route, trip.direction, trip.startPoint, trip.stopOrder),
     route: trip.route,
     startPoint: trip.startPoint ?? null,
+    stopOrder: trip.stopOrder ?? null,
     along: trip.distanceAlong ?? 0,
     visited: new Set(trip.visitedWaypoints ?? []),
     last: last?.timestamp ? { ...last, ts: new Date(last.timestamp).getTime() } : null,
@@ -192,8 +193,13 @@ async function processPoint(tripId, raw, { source, userId, timeScale }) {
   // A morning trip started without a position starts at its first reliable fix.
   if (reliable && state.direction === 'morning' && !state.startPoint && state.route) {
     state.startPoint = { lat: p.lat, lng: p.lng };
-    state.plan = buildPlan(state.route, 'morning', state.startPoint);
-    await prisma.trip.update({ where: { id: tripId }, data: { startPoint: state.startPoint } });
+    // A flexible route takes the fastest order from here, now that it is known.
+    if (state.route.flexible && Array.isArray(state.stopOrder) && state.stopOrder.length > 1) {
+      const stops = state.stopOrder.map((id) => state.route.stops.find((s) => s.id === id)).filter(Boolean);
+      state.stopOrder = optimizeStopOrder(state.startPoint, stops, state.route.destination).map((i) => stops[i].id);
+    }
+    state.plan = buildPlan(state.route, 'morning', state.startPoint, state.stopOrder);
+    await prisma.trip.update({ where: { id: tripId }, data: { startPoint: state.startPoint, stopOrder: state.stopOrder ?? undefined } });
   }
   if (reliable) {
     const proj = projectOnPath(state.plan.path, p, { prevAlong: state.along });

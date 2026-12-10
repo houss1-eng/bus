@@ -58,6 +58,9 @@ export const NOTIFICATION_TYPE: Record<string, { icon: string; tint: string; lab
   subscription_cancelled: { icon: 'ℹ️', tint: 'bg-slate-100 dark:bg-slate-500/15', label: 'Subscription cancelled' },
   subscription_driver_added: { icon: '🧒', tint: 'bg-green-100 dark:bg-green-500/15', label: 'New student' },
   subscription_driver_removed: { icon: 'ℹ️', tint: 'bg-slate-100 dark:bg-slate-500/15', label: 'Student removed' },
+  ride_reminder: { icon: '⏰', tint: 'bg-sun/30', label: 'Bus reminder' },
+  ride_absence: { icon: '🚫', tint: 'bg-red-100 dark:bg-red-500/15', label: 'Not riding today' },
+  ride_back: { icon: '✅', tint: 'bg-green-100 dark:bg-green-500/15', label: 'Riding again' },
 };
 
 export const SUBSCRIPTION_STATUS: Record<SubscriptionStatus, { label: string; variant: BadgeVariant }> = {

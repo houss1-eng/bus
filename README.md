@@ -107,6 +107,25 @@ Parents ask for the bus month by month, and the school decides who rides:
 
 **Only subscribed children ride.** A trip includes only the route's children with a confirmed subscription for the trip's month: the driver's list, the pick-up and drop-off checklist, and the trip notifications cover only them. A child who is assigned to a route but not confirmed for the month isn't on the trip, and their parents don't get its notifications. At the start of each month, confirm the requests before the first trip. The approach notification (*🚌 The bus will arrive at your child's stop in approximately 5 minutes.*) still warns parents to get their child ready. Decisions are recorded in the audit log.
 
+## Daily rides
+
+There is one **morning trip** (to school) and one **afternoon trip** (home) a day. Once a trip has been driven, it can't be started again that day.
+
+**Reminder and "not riding today".** About `RIDE_REMINDER_MINUTES` (60) before the bus is due, the parents of every child riding get a reminder. In the morning it uses the child's stop time; in the afternoon, the departure from school. Reminders go out only on school days (`SCHOOL_DAYS`, Monday to Saturday by default), and only once per child and trip:
+
+> ⏰ The bus picks up Omar around 07:01 (in about 60 min). If Omar is not going to school today, tap "Not riding today" in the app so the driver doesn't stop for them.
+
+On the **Today** card of their home screen, a parent can mark a child **Not riding today** for the morning or the afternoon trip, and undo it until the trip starts. The driver is notified (🚫 *Youssef Saidi (Stop 1 · Near the mosque) is not taking the morning trip today: no need to stop for them.*), the child is shown crossed out on the driver's list, and is marked absent when the trip starts. Their parents then get no notifications for that trip. If the trip has already started, a child still waiting is marked absent at once.
+
+**Fastest circuit.** A trip only serves the stops where a child is riding. On a flexible route the order is the shortest one from where the bus starts in the morning (the driver's position), or from the school in the afternoon. Before starting, the driver's map shows today's circuit from where the phone is. On a fixed route, the administrator's order is kept, without empty stops. The administrator sees each running trip's circuit and the bus moving on **Live map**. A parent sees the bus moving on their home screen.
+
+**Waking the app on Vercel.** Nothing runs on Vercel between requests, so a GitHub Actions workflow (`.github/workflows/tick.yml`) calls `GET /api/cron/tick` every 5 minutes. The tick sends reminders, creates the day's trips, updates flexible routes and checks for offline buses. To turn it on:
+
+1. Set a long random `CRON_SECRET` in the Vercel project settings and redeploy.
+2. Add the same value as a repository secret named `CRON_SECRET` (GitHub → Settings → Secrets and variables → Actions).
+
+GitHub may start scheduled runs a few minutes late, so a reminder is still sent if it is up to 5 minutes before the bus is due. GitHub also pauses scheduled workflows after 60 days without commits; re-enable it from the Actions tab. On a single server, all of this runs inside the process and no tick is needed.
+
 ## Flexible routes
 
 Routes have no depot. A morning trip starts where the bus is: when the driver presses **Start trip**, the phone's position becomes the start of the route. If the phone has no fix yet, the first GPS position of the trip is used. The *First pick-up* time is when the bus is due at the first stop, and afternoon trips start at the school.

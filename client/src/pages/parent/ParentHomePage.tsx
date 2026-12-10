@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type L from 'leaflet';
 import { AlertTriangle, Clock, Gauge, MapPin, Maximize2, Navigation, Phone, Route as RouteIcon, SignalZero } from 'lucide-react';
+import { toast } from 'sonner';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { EmptyState, ErrorState } from '@/components/common/EmptyState';
 import { ModeBadge } from '@/components/common/StatusBadges';
 import { UserAvatar } from '@/components/common/UserAvatar';
@@ -20,7 +22,7 @@ import { useNow } from '@/hooks/useNow';
 import { api } from '@/lib/api';
 import { TONE_STYLES, arrivalAt, childStopId, deriveChildStatus } from '@/lib/childStatus';
 import { DIRECTION_LABEL } from '@/lib/labels';
-import type { LiveUpdate, ParentChild, ParentOverview } from '@/lib/types';
+import type { Direction, LiveUpdate, ParentChild, ParentOverview } from '@/lib/types';
 import { cn, firstName, formatDistance, formatTime, timeAgo } from '@/lib/utils';
 
 export const PARENT_OVERVIEW_KEY = ['parent', 'overview'] as const;
@@ -372,6 +374,17 @@ function Metric({ icon, label, value, sub }: { icon: ReactNode; label: string; v
 }
 
 function TodayCard({ child }: { child: ParentChild }) {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState<Direction | null>(null);
+  const name = firstName(child.student.fullName);
+  const ride = useMutation({
+    mutationFn: ({ direction, absent }: { direction: Direction; absent: boolean }) =>
+      api.post(`/parent/children/${child.student.id}/ride`, { direction, absent }),
+    onSuccess: (_d, { direction, absent }) => {
+      toast.success(absent ? `The driver knows ${name} is not riding this ${direction}.` : `The driver knows ${name} is riding this ${direction}.`);
+      queryClient.invalidateQueries({ queryKey: PARENT_OVERVIEW_KEY });
+    },
+  });
   if (!child.today.length) return null;
   return (
     <Card>
@@ -381,6 +394,7 @@ function TodayCard({ child }: { child: ParentChild }) {
       <CardContent className="space-y-3">
         {child.today.map((t) => {
           const st = t.studentStatus;
+          const day = child.rideToday?.[t.direction];
           return (
             <div key={t.id} className="flex items-start gap-3 rounded-xl border p-3">
               <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-base">{t.direction === 'morning' ? '🌅' : '🌇'}</span>
@@ -388,6 +402,7 @@ function TodayCard({ child }: { child: ParentChild }) {
                 <div className="flex items-center justify-between gap-2">
                   <p className="font-semibold">{DIRECTION_LABEL[t.direction]} trip</p>
                   {t.mode === 'demo' && t.status !== 'scheduled' && <ModeBadge mode="demo" />}
+                  {day?.absent && <Badge variant="danger">Not riding today</Badge>}
                 </div>
                 {t.status === 'scheduled' && <p className="text-muted-foreground">Not started yet</p>}
                 {t.status === 'cancelled' && <p className="text-muted-foreground">Cancelled</p>}
@@ -400,11 +415,33 @@ function TodayCard({ child }: { child: ParentChild }) {
                     {st && st.pickupStatus === 'waiting' && t.status === 'in_progress' && <li>⚪ Waiting for pick-up</li>}
                   </ul>
                 )}
+                {day?.canChange && (
+                  <div className="mt-2">
+                    {day.absent ? (
+                      <Button size="sm" variant="outline" loading={ride.isPending} onClick={() => ride.mutate({ direction: t.direction, absent: false })}>
+                        {name} rides after all
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={() => setConfirming(t.direction)}>
+                        🚫 Not riding today
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           );
         })}
       </CardContent>
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(o) => !o && setConfirming(null)}
+        title={`${name} is not taking the ${confirming ?? ''} bus today?`}
+        description="The driver is told right away and does not stop for your child. You can change your mind until the trip starts."
+        confirmLabel="Not riding today"
+        destructive
+        onConfirm={() => ride.mutateAsync({ direction: confirming!, absent: true })}
+      />
     </Card>
   );
 }

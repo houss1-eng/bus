@@ -112,6 +112,7 @@ model User {
   sentNotifications     Notification[] @relation("NotificationSender")
   auditLogs             AuditLog[]
   subscriptionRequests  Subscription[] @relation("SubscriptionRequester")
+  rideNotices           RideNotice[]   @relation("RideNoticeReporter")
   subscriptionDecisions Subscription[] @relation("SubscriptionDecider")
 
   @@index([role])
@@ -141,6 +142,7 @@ model Student {
   tripStatuses  StudentTripStatus[]
   notifications Notification[]
   subscriptions Subscription[]
+  rideNotices   RideNotice[]
 
   @@index([busId])
   @@index([routeId])
@@ -237,6 +239,8 @@ model Trip {
   mode              TripMode      @default(live)
   // Where the bus was when the trip started (the route has no depot)
   startPoint        Json?
+  // Stop ids in the order this trip serves them (only stops with children riding); null = route order
+  stopOrder         Json?
   lastLocation      Json?
   distanceAlong     Int           @default(0)
   visitedWaypoints  String[]      @default([])
@@ -326,6 +330,26 @@ model Notification {
 
   @@index([recipientId, createdAt])
   @@index([batchId])
+}
+
+/// One child, one day, one direction: the reminder sent to the parents and whether the child rides.
+model RideNotice {
+  id             String        @id @default(uuid())
+  studentId      String
+  student        Student       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date           String // YYYY-MM-DD (school timezone)
+  direction      TripDirection
+  // Set by a parent: the child does not take this trip
+  absent         Boolean       @default(false)
+  reportedById   String?
+  reportedBy     User?         @relation("RideNoticeReporter", fields: [reportedById], references: [id], onDelete: SetNull)
+  reportedAt     DateTime?
+  reminderSentAt DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([studentId, date, direction])
+  @@index([date, direction])
 }
 
 /// A parent's monthly bus subscription request for one child, confirmed or rejected by an administrator.

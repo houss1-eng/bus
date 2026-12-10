@@ -19,12 +19,13 @@ export const sortedStops = (route) => [...(route.stops ?? [])].sort((a, b) => (a
  *  - morning:   bus start → stops → school (without a trip, the plan starts at the first stop)
  *  - afternoon: school → stops (reversed)
  */
-export function buildPlan(route, direction = 'morning', startPoint = null) {
+export function buildPlan(route, direction = 'morning', startPoint = null, stopOrder = null) {
   const stamp = route.updatedAt ? new Date(route.updatedAt).getTime() : 0;
   const from = direction === 'morning' && isPoint(startPoint) ? `${startPoint.lat},${startPoint.lng}` : '';
-  const cacheKey = `${route.id}:${stamp}:${direction}:${from}`;
+  const order = Array.isArray(stopOrder) ? stopOrder.join(',') || '-' : '';
+  const cacheKey = `${route.id}:${stamp}:${direction}:${from}:${order}`;
   if (cache.has(cacheKey)) return cache.get(cacheKey);
-  const plan = computePlan(route, direction, startPoint);
+  const plan = computePlan(route, direction, startPoint, stopOrder);
   if (cache.size > 300) cache.clear();
   cache.set(cacheKey, plan);
   return plan;
@@ -32,12 +33,20 @@ export function buildPlan(route, direction = 'morning', startPoint = null) {
 
 const isPoint = (p) => p != null && Number.isFinite(p.lat) && Number.isFinite(p.lng);
 
-function computePlan(route, direction, startPoint = null) {
-  const stops = sortedStops(route);
+/**
+ * @param stopOrder a trip's own stop ids in the order it serves them (only stops with children
+ *                  riding, in the direction of travel); null = every stop, in route order.
+ */
+function computePlan(route, direction, startPoint = null, stopOrder = null) {
+  const byId = new Map((route.stops ?? []).map((s) => [s.id, s]));
+  const ordered = Array.isArray(stopOrder);
+  const travel = ordered ? stopOrder.map((id) => byId.get(id)).filter(Boolean) : null;
+  // Stops in morning order (first pick-up → school).
+  const stops = ordered ? (direction === 'afternoon' ? [...travel].reverse() : travel) : sortedStops(route);
   const school = route.destination;
-  // The line from the first stop to the school (road-following when OSRM drew it).
+  // The line from the first stop to the school (road-following when OSRM drew it for the route order).
   const line =
-    Array.isArray(route.geometry) && route.geometry.length >= 2
+    !ordered && Array.isArray(route.geometry) && route.geometry.length >= 2
       ? route.geometry.map(([lat, lng]) => ({ lat, lng }))
       : [...stops, school].map((p) => ({ lat: p.lat, lng: p.lng }));
 
@@ -192,7 +201,9 @@ export async function fetchRoadGeometry(points) {
  * (nearest-neighbour construction followed by 2-opt improvement).
  * Returns the new order as indexes into `stops`.
  */
-export function optimizeStopOrder(start, stops, end) {
+export function optimizeStopOrder(start, stops, end = null) {
+  // Without an end point the path is open: it finishes at whichever stop comes last.
+  const leg = (a, b) => (a && b ? haversine(a, b) : 0);
   const n = stops.length;
   if (n < 2) return stops.map((_, i) => i);
   const remaining = new Set(stops.map((_, i) => i));
@@ -219,8 +230,7 @@ export function optimizeStopOrder(start, stops, end) {
     improved = false;
     for (let i = 0; i < n - 1; i++) {
       for (let k = i + 1; k < n; k++) {
-        const delta =
-          haversine(at(i - 1), at(k)) + haversine(at(i), at(k + 1)) - haversine(at(i - 1), at(i)) - haversine(at(k), at(k + 1));
+        const delta = leg(at(i - 1), at(k)) + leg(at(i), at(k + 1)) - leg(at(i - 1), at(i)) - leg(at(k), at(k + 1));
         if (delta < -0.5) {
           order.splice(i, k - i + 1, ...order.slice(i, k + 1).reverse());
           improved = true;

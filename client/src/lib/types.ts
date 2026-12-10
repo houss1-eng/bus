@@ -342,6 +342,14 @@ export interface ParentChild {
     endTime: string | null;
     studentStatus: StudentTripStatus | null;
   }[];
+  /** Today's trips: whether the child rides, and whether the parent can still change it */
+  rideToday: Record<Direction, RideDay> | null;
+}
+
+export interface RideDay {
+  absent: boolean;
+  tripStatus: TripStatus | null;
+  canChange: boolean;
 }
 
 export interface ParentOverview {
@@ -381,6 +389,8 @@ export interface DriverOverview {
   bus: (Omit<Bus, 'driver' | 'route' | 'activeTrip' | 'studentCount'>) | null;
   route: (Route & { stops: Stop[] }) | null;
   students: DriverStudent[];
+  /** Children whose parents said they are not riding today */
+  absentToday?: Record<Direction, string[]>;
   todayTrips: Trip[];
   activeTrip: (Trip & { snapshot: LiveUpdate | null }) | null;
   statuses: StudentTripStatus[];

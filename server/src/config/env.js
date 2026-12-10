@@ -35,6 +35,15 @@ export const env = {
   timezone: process.env.SCHOOL_TIMEZONE || 'Africa/Tunis',
   schoolName: process.env.SCHOOL_NAME || 'Horizon International School',
   osrmUrl: (process.env.OSRM_URL || '').replace(/\/$/, ''),
+  // Days with school (0 = Sunday … 6 = Saturday): ride reminders are only sent on these days.
+  schoolDays: (process.env.SCHOOL_DAYS || '1,2,3,4,5,6')
+    .split(',')
+    .map((d) => Number(d.trim()))
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6),
+  // How long before the bus the parents are reminded (and can say the child is not riding).
+  rideReminderMinutes: num(process.env.RIDE_REMINDER_MINUTES, 60),
+  // Shared secret of the scheduled "tick" (GET /api/cron/tick); empty = the endpoint is off.
+  cronSecret: process.env.CRON_SECRET || '',
   forceHttps: bool(process.env.FORCE_HTTPS, false),
   map: {
     tileUrl: process.env.MAP_TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
