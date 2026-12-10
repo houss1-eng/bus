@@ -83,14 +83,14 @@ export async function notifyDecision(subscription, student, { status, note = '' 
   const bus = await routeDriver(student.routeId);
   if (!bus) return;
   const stop = student.pickupStopId
-    ? await prisma.stop.findUnique({ where: { id: student.pickupStopId }, select: { name: true } })
+    ? await prisma.stop.findUnique({ where: { id: student.pickupStopId }, select: { name: true, address: true } })
     : null;
   await sendNotifications([bus.driverId], {
     type: status === 'approved' ? 'subscription_driver_added' : 'subscription_driver_removed',
     title: status === 'approved' ? 'New student on your bus' : 'Student removed from your bus',
     message:
       status === 'approved'
-        ? `🧒 ${student.fullName} rides your bus in ${label}${stop ? ` · stop: ${stop.name}` : ''}.`
+        ? `🧒 ${student.fullName} rides your bus in ${label}${stop ? ` · stop: ${stop.name}${stop.address ? ` (${stop.address})` : ''}` : ''}.`
         : `ℹ️ ${student.fullName} no longer rides your bus in ${label}.`,
     busId: bus.id,
     data,

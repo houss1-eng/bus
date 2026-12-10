@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/db.js';
-import { idSchema, imageDataUrl, paramId, validate } from '../middleware/validate.js';
+import { idSchema, imageDataUrl, latitude, longitude, paramId, validate } from '../middleware/validate.js';
+import { haversine } from '../utils/geo.js';
 import { auditReq } from '../services/audit.service.js';
 import { getLiveSnapshot } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
@@ -17,6 +18,21 @@ async function ownChild(req) {
   const student = await prisma.student.findFirst({ where: { id: req.params.id, parents: { some: { id: req.user.id } } } });
   if (!student) throw notFound('Child not found.');
   return student;
+}
+
+/**
+ * The stops of a flexible route are other children's homes: a parent only sees their own
+ * child's stop, the depot and the school. The route line is left out too, because its
+ * corners would show where the other stops are.
+ */
+function ownStopsOnly(student, route, plan) {
+  const out = publicRoute(route);
+  if (!route?.flexible || !out) return { route: out, plan };
+  const own = new Set([student.pickupStopId, student.dropoffStopId].filter(Boolean));
+  return {
+    route: { ...out, stops: out.stops.filter((s) => own.has(s.id)), distance: 0 },
+    plan: plan && { ...plan, path: [], waypoints: plan.waypoints.filter((w) => w.type !== 'stop' || own.has(w.stopId)) },
+  };
 }
 
 router.get('/overview', async (req, res) => {
@@ -59,10 +75,9 @@ router.get('/overview', async (req, res) => {
           pickupTime: student.pickupTime,
           dropoffTime: student.dropoffTime,
         },
-        route: publicRoute(route),
+        ...ownStopsOnly(student, route, route ? publicPlan(buildPlan(route, activeTrip?.direction ?? defaultDirection)) : null),
         bus: publicBus(bus, { includeLocation: Boolean(activeTrip) }),
         driver: publicDriver(bus?.driver),
-        plan: route ? publicPlan(buildPlan(route, activeTrip?.direction ?? defaultDirection)) : null,
         activeTrip: activeTrip && {
           id: activeTrip.id,
           direction: activeTrip.direction,
@@ -154,9 +169,16 @@ const subscriptionSelect = {
   status: true,
   parentNote: true,
   adminNote: true,
+  phone: true,
+  pickupLat: true,
+  pickupLng: true,
+  pickupAddress: true,
   createdAt: true,
   decidedAt: true,
 };
+
+/** Home points further than this from every school are refused as mistakes. */
+const MAX_SCHOOL_DISTANCE_M = 60000;
 
 router.get('/subscriptions', async (req, res) => {
   const children = await prisma.student.findMany({
@@ -177,15 +199,32 @@ router.get('/subscriptions', async (req, res) => {
     take: 120,
     select: subscriptionSelect,
   });
-  res.json({ months: openMonths(), children, items });
+  // Centre the map on the school when there is no home point yet.
+  const school = await prisma.route.findFirst({ where: { isActive: true }, orderBy: { createdAt: 'asc' }, select: { destination: true } });
+  res.json({ months: openMonths(), children, items, phone: req.user.phone, school: school?.destination ?? null });
 });
 
 router.post(
   '/subscriptions',
-  validate(z.object({ studentId: idSchema, month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), note: z.string().trim().max(300).optional().default('') })),
+  validate(
+    z.object({
+      studentId: idSchema,
+      month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+      note: z.string().trim().max(300).optional().default(''),
+      phone: z.string().trim().min(6, 'enter a phone number').max(30).regex(/^[+\d\s().-]+$/, 'must be a valid phone number'),
+      pickupLat: latitude,
+      pickupLng: longitude,
+      pickupAddress: z.string().trim().max(160).optional().default(''),
+    }),
+  ),
   async (req, res) => {
-    const { studentId, month, note } = req.body;
+    const { studentId, month, note, phone, pickupLat, pickupLng, pickupAddress } = req.body;
     if (!openMonths().includes(month)) throw badRequest('You can ask for the current month or the next one.');
+    const schools = await prisma.route.findMany({ where: { isActive: true }, select: { destination: true } });
+    const point = { lat: pickupLat, lng: pickupLng };
+    if (schools.length && !schools.some((r) => haversine(r.destination, point) <= MAX_SCHOOL_DISTANCE_M)) {
+      throw badRequest('This point is too far from the school. Check the pick-up point on the map.');
+    }
     const student = await prisma.student.findFirst({
       where: { id: studentId, isActive: true, parents: { some: { id: req.user.id } } },
       select: { id: true, fullName: true },
@@ -196,7 +235,18 @@ router.post(
     if (existing && ['pending', 'approved'].includes(existing.status)) {
       throw conflict(existing.status === 'approved' ? 'This month is already confirmed.' : 'A request for this month is already waiting for the school.');
     }
-    const fields = { status: 'pending', requestedById: req.user.id, parentNote: note, decidedById: null, decidedAt: null, adminNote: '' };
+    const fields = {
+      status: 'pending',
+      requestedById: req.user.id,
+      parentNote: note,
+      phone,
+      pickupLat,
+      pickupLng,
+      pickupAddress,
+      decidedById: null,
+      decidedAt: null,
+      adminNote: '',
+    };
     const subscription = existing
       ? await prisma.subscription.update({ where: { id: existing.id }, data: { ...fields, createdAt: new Date() }, select: subscriptionSelect })
       : await prisma.subscription.create({ data: { ...fields, studentId, month }, select: subscriptionSelect });
@@ -206,6 +256,8 @@ router.post(
       entityId: subscription.id,
       summary: `Asked for the bus subscription of ${student.fullName} for ${monthLabel(month)}`,
     });
+    // The number becomes the parent's contact number if their profile has none.
+    if (!req.user.phone) await prisma.user.update({ where: { id: req.user.id }, data: { phone } });
     await notifyAdminsOfRequest(subscription, student, req.user);
     res.status(201).json({ subscription });
   },

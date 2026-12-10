@@ -1,6 +1,7 @@
 import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { subscribedIn } from './subscription.service.js';
+import { rebuildFlexibleRoute } from './flexRoute.service.js';
 import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { dateKey, formatHM, zonedDate } from '../utils/time.js';
 import { audit } from './audit.service.js';
@@ -110,6 +111,8 @@ export async function startTrip({ route, bus, direction, mode = 'live', multipli
   const now = new Date();
   const scheduledAt = zonedDate(today, scheduledStart);
   const scheduleBase = Math.abs(now.getTime() - scheduledAt.getTime()) <= 45 * 60000 ? scheduledAt : now;
+  // A flexible route gets its stops from this month's confirmed children before it starts.
+  if (route.flexible) await rebuildFlexibleRoute(route.id, today.slice(0, 7));
   // Only children with a confirmed bus subscription for this month ride (and are notified).
   const students = await prisma.student.findMany({
     where: { routeId: route.id, isActive: true, ...subscribedIn(today.slice(0, 7)) },

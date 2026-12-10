@@ -5,6 +5,7 @@ import { logger } from '../utils/logger.js';
 import { emitToBus } from './realtime.js';
 import { markTripOffline } from './gps.service.js';
 import { ensureTripsForDate } from './trip.service.js';
+import { rebuildAllFlexibleRoutes } from './flexRoute.service.js';
 import { resumeDemoSimulations } from './simulator.service.js';
 
 /** Marks buses of running trips as offline when their GPS stops reporting. */
@@ -37,6 +38,7 @@ export async function startBackgroundJobs() {
   let currentDay = dateKey();
   const created = await ensureTripsForDate(currentDay);
   if (created) logger.info(`Scheduled ${created} trip(s) for ${currentDay}`);
+  await rebuildAllFlexibleRoutes();
   await resumeDemoSimulations();
 
   setInterval(() => checkStaleBuses().catch((err) => logger.warn(`Stale check failed: ${err.message}`)), 10000);
@@ -47,6 +49,8 @@ export async function startBackgroundJobs() {
     try {
       const n = await ensureTripsForDate(day);
       logger.info(`New school day ${day}: scheduled ${n} trip(s)`);
+      // A new month has new confirmed children: flexible routes follow them.
+      await rebuildAllFlexibleRoutes();
     } catch (err) {
       logger.warn(`Daily scheduling failed: ${err.message}`);
     }

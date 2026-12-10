@@ -9,6 +9,7 @@ import { assignBusToRoute } from '../services/assignment.service.js';
 import { MESSAGES, sendNotifications } from '../services/notification.service.js';
 import { emitToBus } from '../services/realtime.js';
 import { buildPlan, fetchRoadGeometry, optimizeStopOrder, polylineLength, publicPlan, routeMetrics } from '../services/routePlan.service.js';
+import { rebuildFlexibleRoute } from '../services/flexRoute.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 
 const router = Router();
@@ -42,6 +43,8 @@ const routeSchema = z.object({
   schoolArrivalTime: hhmm.optional().default('07:40'),
   afternoonDeparture: hhmm.optional().default('16:00'),
   isActive: z.boolean().optional(),
+  // Stops rebuilt from the confirmed children's home points instead of drawn by hand
+  flexible: z.boolean().optional(),
   // { [stopId]: studentIds[] } – authoritative list of students per stop when provided
   stopAssignments: z.record(z.string(), z.array(idSchema)).optional(),
   notifyParents: z.boolean().optional(),
@@ -178,12 +181,15 @@ router.get('/:id', paramId(), async (req, res) => {
 });
 
 router.post('/', validate(routeSchema), async (req, res) => {
+  // A flexible route starts without stops: they come from the confirmed children.
+  if (req.body.flexible) Object.assign(req.body, { stops: [], stopAssignments: undefined });
   const { route: data, stops, assignedBusId, stopAssignments } = await prepareRouteData(req.body);
   const created = await prisma.route.create({ data });
   await saveStops(created.id, stops);
   if (assignedBusId) await assignBusToRoute(created.id, assignedBusId);
   const saved = await prisma.route.findUnique({ where: { id: created.id }, include: routeInclude });
   await applyStopAssignments(saved, stopAssignments);
+  if (saved.flexible) await rebuildFlexibleRoute(saved.id);
   await auditReq(req, 'route.create', { entityType: 'route', entityId: saved.id, summary: `Created route ${saved.name} with ${stops.length} stops` });
   res.status(201).json({ route: saved });
 });
@@ -194,6 +200,14 @@ router.patch('/:id', paramId(), validate(routeSchema), async (req, res) => {
   if (await prisma.trip.findFirst({ where: { routeId: existing.id, status: 'in_progress' }, select: { id: true } })) {
     throw conflict('This route has a trip in progress. Edit it after the trip ends.');
   }
+  if (req.body.flexible) {
+    // The stops of a flexible route are managed automatically: whatever the editor sent is ignored.
+    const current = await prisma.stop.findMany({ where: { routeId: existing.id }, orderBy: { order: 'asc' } });
+    Object.assign(req.body, {
+      stops: current.map(({ id, name, address, lat, lng, pickupTime, dropoffTime }) => ({ id, name, address, lat, lng, pickupTime, dropoffTime })),
+      stopAssignments: undefined,
+    });
+  }
   const { route: data, stops, assignedBusId, stopAssignments, notifyParents } = await prepareRouteData(req.body);
   const foreign = await prisma.stop.findFirst({ where: { id: { in: stops.map((s) => s.id) }, routeId: { not: existing.id } }, select: { id: true } });
   if (foreign) throw badRequest('A stop in the request belongs to another route.');
@@ -202,6 +216,7 @@ router.patch('/:id', paramId(), validate(routeSchema), async (req, res) => {
   await assignBusToRoute(existing.id, assignedBusId);
   const saved = await prisma.route.findUnique({ where: { id: existing.id }, include: routeInclude });
   await applyStopAssignments(saved, stopAssignments);
+  if (saved.flexible) await rebuildFlexibleRoute(saved.id);
   // Refresh today's scheduled departure times
   await prisma.trip.updateMany({ where: { routeId: saved.id, status: 'scheduled', direction: 'morning' }, data: { scheduledStart: saved.morningDeparture } });
   await prisma.trip.updateMany({ where: { routeId: saved.id, status: 'scheduled', direction: 'afternoon' }, data: { scheduledStart: saved.afternoonDeparture } });

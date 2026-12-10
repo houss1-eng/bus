@@ -1,16 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Send, Ticket, X } from 'lucide-react';
+import { MapPin, Phone, Send, Ticket, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState, ErrorState } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Page } from '@/components/layout/AppShell';
+import { LocationPicker, type LatLng } from '@/components/map/LocationPicker';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/misc';
 import { useNotifications } from '@/contexts/NotificationsContext';
@@ -23,7 +24,15 @@ interface SubscriptionsResponse {
   months: string[];
   children: SubscriptionChild[];
   items: Subscription[];
+  phone: string;
+  school: LatLng | null;
 }
+
+/** The last home point a parent gave for a child, to start the next request from it. */
+const lastPoint = (items: Subscription[], childId: string) => {
+  const s = items.find((i) => i.studentId === childId && i.pickupLat != null && i.pickupLng != null);
+  return s ? { point: { lat: s.pickupLat!, lng: s.pickupLng! }, address: s.pickupAddress, phone: s.phone } : null;
+};
 
 const KEY = ['parent', 'subscriptions'];
 
@@ -82,6 +91,14 @@ export default function ParentSubscriptionPage() {
                   {[child.grade, child.route?.name, child.pickupStop && `stop: ${child.pickupStop.name}`].filter(Boolean).join(' · ') ||
                     'No route yet: the school will choose one when it confirms.'}
                 </p>
+                {(() => {
+                  const last = lastPoint(data.items, child.id);
+                  return last ? (
+                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                      <MapPin className="size-3.5" /> Pick-up point: {last.address || 'set on the map'}
+                    </p>
+                  ) : null;
+                })()}
               </div>
             </div>
             <div className="divide-y">
@@ -138,25 +155,56 @@ export default function ParentSubscriptionPage() {
         </section>
       )}
 
-      <RequestDialog value={asking} onClose={() => setAsking(null)} />
+      <RequestDialog
+        value={asking}
+        onClose={() => setAsking(null)}
+        defaults={asking && data ? { phone: lastPoint(data.items, asking.child.id)?.phone || data.phone, ...lastPoint(data.items, asking.child.id) } : null}
+        school={data?.school ?? null}
+      />
     </Page>
   );
 }
 
-function RequestDialog({ value, onClose }: { value: { child: SubscriptionChild; month: string } | null; onClose: () => void }) {
+function RequestDialog({
+  value,
+  onClose,
+  defaults,
+  school,
+}: {
+  value: { child: SubscriptionChild; month: string } | null;
+  onClose: () => void;
+  defaults: { phone: string; point?: LatLng; address?: string } | null;
+  school: LatLng | null;
+}) {
   const queryClient = useQueryClient();
   const [note, setNote] = useState('');
+  const [phone, setPhone] = useState('');
+  const [point, setPoint] = useState<LatLng | null>(null);
+  const [address, setAddress] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (value) {
-      setNote('');
-      setError(null);
-    }
+    if (!value) return;
+    setNote('');
+    setError(null);
+    setPhone(defaults?.phone ?? '');
+    setPoint(defaults?.point ?? null);
+    setAddress(defaults?.address ?? '');
+    // Only when the dialog opens for a child.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
   const send = useMutation({
-    mutationFn: () => api.post('/parent/subscriptions', { studentId: value!.child.id, month: value!.month, note: note.trim() }),
+    mutationFn: () =>
+      api.post('/parent/subscriptions', {
+        studentId: value!.child.id,
+        month: value!.month,
+        note: note.trim(),
+        phone: phone.trim(),
+        pickupLat: point!.lat,
+        pickupLng: point!.lng,
+        pickupAddress: address.trim(),
+      }),
     meta: { silent: true },
     onSuccess: () => {
       toast.success('Request sent to the school');
@@ -168,12 +216,14 @@ function RequestDialog({ value, onClose }: { value: { child: SubscriptionChild; 
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (phone.replace(/\D/g, '').length < 6) return setError('Enter a phone number where the school and the driver can reach you.');
+    if (!point) return setError('Put the pick-up point on the map: tap where your child waits, or use your current location.');
     send.mutate();
   };
 
   return (
     <Dialog open={Boolean(value)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Ticket className="size-5 text-sky" /> Ask for the bus
@@ -181,15 +231,27 @@ function RequestDialog({ value, onClose }: { value: { child: SubscriptionChild; 
           <DialogDescription>
             {value && (
               <>
-                {value.child.fullName} · <strong>{monthLabel(value.month)}</strong>. The school is notified and confirms the request.
+                {value.child.fullName} · <strong>{monthLabel(value.month)}</strong>. The bus route is planned from the pick-up points of the children.
               </>
             )}
           </DialogDescription>
         </DialogHeader>
         <form id="subscription-form" onSubmit={submit} className="grid gap-4">
           {error && <div className="rounded-xl bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">{error}</div>}
-          <Field label="Message to the school" hint="Optional, for example a new address or a payment detail." htmlFor="sub-note">
-            <Textarea id="sub-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={3} />
+          <Field label="Phone number *" hint="For the school and the driver." htmlFor="sub-phone">
+            <div className="relative">
+              <Phone className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input id="sub-phone" type="tel" inputMode="tel" autoComplete="tel" className="pl-9" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} placeholder="+216 22 000 000" />
+            </div>
+          </Field>
+          <Field label="Pick-up point *">
+            <LocationPicker value={point} onChange={setPoint} school={school} />
+          </Field>
+          <Field label="Landmark" hint="Optional: a street or a landmark that helps the driver, for example “in front of the pharmacy”." htmlFor="sub-address">
+            <Input id="sub-address" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={160} />
+          </Field>
+          <Field label="Message to the school" hint="Optional, for example a payment detail." htmlFor="sub-note">
+            <Textarea id="sub-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} />
           </Field>
         </form>
         <DialogFooter>

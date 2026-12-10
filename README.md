@@ -101,11 +101,22 @@ Parents only receive notifications about their own children, and a notification 
 
 Parents ask for the bus month by month, and the school decides who rides:
 
-1. **Parent:** on **Bus subscription**, a parent asks for the current or the next month for each child, with an optional message. They can cancel a request while it is waiting. Every administrator is notified.
-2. **Administrator:** on **Subscriptions**, the administrator confirms or rejects each request for the selected month. When confirming, they check, or set for a new child, the route and the stop, which updates the student's assignment. A confirmed month can later be cancelled, for example if it isn't paid.
-3. **Driver:** the parents are notified of the decision. On confirmation, the driver of that route's bus is notified (🧒 *Lina Ben Youssef rides your bus in December 2026 · stop: Jara Market.*) and the child appears on **My students**, grouped by stop in route order. A cancellation removes the child and tells the driver.
+1. **Parent:** on **Bus subscription**, a parent asks for the current or the next month for each child. They give a phone number and the pick-up point: they tap the map or use the phone's current location, and can add a landmark for the driver and a message for the school. Points more than 60 km from the school are refused. They can cancel a request while it is waiting. Every administrator is notified.
+2. **Administrator:** on **Subscriptions**, the administrator confirms or rejects each request for the selected month. The confirmation dialog shows the phone number and the pick-up point on a map, and suggests the route passing closest to it. On a flexible route the stop comes from the point. On a fixed route the administrator chooses the stop, and the closest one is suggested. A confirmed month can later be cancelled, for example if it isn't paid.
+3. **Driver:** the parents are notified of the decision. On confirmation, the driver of that route's bus is notified (🧒 *Lina Ben Youssef rides your bus in December 2026 · stop: Stop 3 (Near Jara Market).*) and the child appears on **My students**, grouped by stop in route order, with the landmark and a button to call the parents. A cancellation removes the child and tells the driver.
 
 **Only subscribed children ride.** A trip includes only the route's children with a confirmed subscription for the trip's month: the driver's list, the pick-up and drop-off checklist, and the trip notifications cover only them. A child who is assigned to a route but not confirmed for the month isn't on the trip, and their parents don't get its notifications. At the start of each month, confirm the requests before the first trip. The approach notification (*🚌 The bus will arrive at your child's stop in approximately 5 minutes.*) still warns parents to get their child ready. Decisions are recorded in the audit log.
+
+## Flexible routes
+
+A route is either **fixed**, with stops the administrator draws in the route editor, or **flexible**, turned on with the *Flexible route* switch in the route editor (the default for new routes). The stops of a flexible route are the pick-up points of the children confirmed for the current month:
+
+- Points less than 120 m apart share one stop. The stops are ordered for the shortest drive from the depot to the school, using the same optimisation as *Optimise order*.
+- Pick-up and drop-off times are estimated from the morning and afternoon departures (25 km/h on streets about 1.3 times the straight distance, 45 s per stop). The school arrival time follows from them.
+- The route is rebuilt when a child is confirmed or cancelled for the current month, before each trip starts, and every new day, which also covers the start of a month. It is never changed while one of its trips is in progress. With `OSRM_URL` set, the line follows the roads.
+- Stops are named *Stop 1*, *Stop 2*… with the parent's landmark as their address. On a flexible route a parent sees only their own child's stop, the depot and the school, not the other stops or the route line, because those are other families' homes. The driver and administrators see the whole route.
+
+Requests for next month are confirmed ahead of time, but the route changes only when that month starts. Until then, those children are listed on the driver's **My students** page under *Stop planned at the start of the month*.
 
 ## Configuration
 

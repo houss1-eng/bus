@@ -61,6 +61,7 @@ export function publicRoute(route) {
     morningDeparture: route.morningDeparture,
     schoolArrivalTime: route.schoolArrivalTime,
     afternoonDeparture: route.afternoonDeparture,
+    flexible: route.flexible ?? false,
     distance: route.distance,
     estimatedDuration: route.estimatedDuration,
   };

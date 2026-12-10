@@ -9,6 +9,8 @@ import { prisma } from '../config/db.js';
 import { env } from '../config/env.js';
 import { buildPath, pointAtDistance } from '../utils/geo.js';
 import { addDays, dateKey, monthKey, nextMonthKey, zonedDate } from '../utils/time.js';
+import { offsetMeters } from '../utils/geo.js';
+import { rebuildFlexibleRoute } from '../services/flexRoute.service.js';
 import { buildPlan, routeMetrics } from '../services/routePlan.service.js';
 import { stopsInclude } from '../utils/serializers.js';
 import { logger } from '../utils/logger.js';
@@ -322,6 +324,7 @@ export async function seedDatabase({ reset = false } = {}) {
   });
 
   await seedDemoSubscriptions();
+  await makeDemoRoutesFlexible();
 
   logger.info(`Demo data ready: ${parents.length} parents, ${students.length} students, 3 drivers, 4 buses, ${trips.length} past trips.`);
   logger.info('Demo accounts → admin@schoolbus.com / Admin123! · driver@schoolbus.com / Driver123! · parent@schoolbus.com / Parent123!');
@@ -354,4 +357,53 @@ export async function seedDemoSubscriptions() {
   if (omar?.parents.length) data.push({ studentId: omar.id, month: next, status: 'pending', requestedById: omar.parents[0].id, createdAt: new Date(Date.now() - 2 * 3600000) });
   const { count } = await prisma.subscription.createMany({ data, skipDuplicates: true });
   return count;
+}
+
+/** A stable pseudo-random number in [0, 1) from a string. */
+function hashUnit(text) {
+  let h = 2166136261;
+  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 100000) / 100000;
+}
+
+/**
+ * Demo homes: every sample request gets the parent's phone and a home point near the child's
+ * old stop (brothers and sisters share one), then both demo routes become flexible and are
+ * rebuilt from those homes. Only fills what is missing, so it can upgrade an existing demo.
+ */
+export async function makeDemoRoutesFlexible() {
+  const subscriptions = await prisma.subscription.findMany({
+    where: { pickupLat: null },
+    include: {
+      requestedBy: { select: { id: true, phone: true } },
+      student: { select: { pickupStop: { select: { lat: true, lng: true, name: true } } } },
+    },
+  });
+  // A child without a stop yet lives with a brother or sister who has one (same parent).
+  const siblings = await prisma.student.findMany({
+    where: { pickupStopId: { not: null } },
+    select: { pickupStop: { select: { lat: true, lng: true, name: true } }, parents: { select: { id: true } } },
+  });
+  for (const sub of subscriptions) {
+    const stop = sub.student.pickupStop ?? siblings.find((x) => x.parents.some((p) => p.id === sub.requestedById))?.pickupStop;
+    if (!stop) continue;
+    const key = sub.requestedById ?? sub.studentId;
+    const angle = hashUnit(key) * 2 * Math.PI;
+    const distance = 80 + hashUnit(`${key}:d`) * 320;
+    const home = offsetMeters(stop, Math.cos(angle) * distance, Math.sin(angle) * distance);
+    await prisma.subscription.update({
+      where: { id: sub.id },
+      data: {
+        pickupLat: Number(home.lat.toFixed(6)),
+        pickupLng: Number(home.lng.toFixed(6)),
+        pickupAddress: `Near ${stop.name}`,
+        phone: sub.requestedBy?.phone ?? '',
+      },
+    });
+  }
+  const routes = await prisma.route.findMany({ where: { name: { in: ['Route A — Menzel & Chenini', 'Route B — Jara & Sidi Boulbaba'] } } });
+  for (const route of routes) {
+    if (!route.flexible) await prisma.route.update({ where: { id: route.id }, data: { flexible: true } });
+    await rebuildFlexibleRoute(route.id);
+  }
 }

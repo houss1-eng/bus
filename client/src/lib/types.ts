@@ -76,6 +76,8 @@ export interface Route extends RouteRef {
   schoolArrivalTime: string;
   afternoonDeparture: string;
   isActive: boolean;
+  /** Stops are rebuilt from the confirmed children's home points */
+  flexible?: boolean;
   studentCount?: number;
 }
 
@@ -393,6 +395,10 @@ export interface Subscription {
   status: SubscriptionStatus;
   parentNote: string;
   adminNote: string;
+  phone: string;
+  pickupLat: number | null;
+  pickupLng: number | null;
+  pickupAddress: string;
   createdAt: string;
   decidedAt: string | null;
 }
@@ -402,8 +408,8 @@ export interface SubscriptionChild {
   fullName: string;
   photo: string;
   grade: string;
-  route: { id: string; name: string; color: string } | null;
-  pickupStop: { id: string; name: string } | null;
+  route: { id: string; name: string; color: string; flexible?: boolean } | null;
+  pickupStop: { id: string; name: string; address?: string } | null;
 }
 
 export interface AdminSubscription extends Subscription {
@@ -419,11 +425,14 @@ export interface DriverSubscriptionList {
     id: string;
     name: string;
     color: string;
-    stops: { id: string; name: string; order: number; pickupTime: string; dropoffTime: string }[];
+    flexible: boolean;
+    stops: { id: string; name: string; address: string; order: number; pickupTime: string; dropoffTime: string }[];
   } | null;
   items: {
     id: string;
     confirmedAt: string | null;
+    phone: string;
+    address: string;
     student: { id: string; fullName: string; photo: string; grade: string; pickupStopId: string | null; dropoffStopId: string | null; pickupTime: string; dropoffTime: string };
   }[];
 }

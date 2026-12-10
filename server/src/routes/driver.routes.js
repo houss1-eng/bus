@@ -62,7 +62,8 @@ router.get('/subscriptions', async (req, res) => {
           id: true,
           name: true,
           color: true,
-          stops: { orderBy: { order: 'asc' }, select: { id: true, name: true, order: true, pickupTime: true, dropoffTime: true } },
+          flexible: true,
+          stops: { orderBy: { order: 'asc' }, select: { id: true, name: true, address: true, order: true, pickupTime: true, dropoffTime: true } },
         },
       },
     },
@@ -70,11 +71,11 @@ router.get('/subscriptions', async (req, res) => {
   if (!bus?.route) return res.json({ months, month, route: null, items: [] });
   const subscriptions = await prisma.subscription.findMany({
     where: { month, status: 'approved', student: { routeId: bus.route.id, isActive: true } },
-    select: { id: true, decidedAt: true, student: { select: studentSelect } },
+    select: { id: true, decidedAt: true, phone: true, pickupAddress: true, student: { select: studentSelect } },
   });
   const order = new Map(bus.route.stops.map((s, i) => [s.id, i]));
   const items = subscriptions
-    .map((s) => ({ id: s.id, confirmedAt: s.decidedAt, student: s.student }))
+    .map((s) => ({ id: s.id, confirmedAt: s.decidedAt, phone: s.phone, address: s.pickupAddress, student: s.student }))
     .sort(
       (a, b) =>
         (order.get(a.student.pickupStopId) ?? 999) - (order.get(b.student.pickupStopId) ?? 999) ||

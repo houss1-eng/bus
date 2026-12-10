@@ -6,7 +6,8 @@ import { refreshParentBusRooms } from '../services/assignment.service.js';
 import { auditReq } from '../services/audit.service.js';
 import { notifyDecision, openMonths } from '../services/subscription.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
-import { monthLabel } from '../utils/time.js';
+import { monthKey, monthLabel } from '../utils/time.js';
+import { rebuildFlexibleRoute } from '../services/flexRoute.service.js';
 import { resolveRouteAssignment } from './students.routes.js';
 
 const router = Router();
@@ -25,8 +26,8 @@ const include = {
       routeId: true,
       pickupStopId: true,
       dropoffStopId: true,
-      route: { select: { id: true, name: true, color: true } },
-      pickupStop: { select: { id: true, name: true } },
+      route: { select: { id: true, name: true, color: true, flexible: true } },
+      pickupStop: { select: { id: true, name: true, address: true } },
     },
   },
   requestedBy: { select: { id: true, fullName: true, email: true, phone: true } },
@@ -92,10 +93,18 @@ router.post(
     let student = subscription.student;
     if (!student.isActive) throw badRequest('This student is inactive. Reactivate them first.');
 
-    // The administrator can set or change the child's route and stop while confirming.
+    // The administrator can set or change the child's route (and, on a fixed route, the stop) while confirming.
     const { routeId, pickupStopId, dropoffStopId } = req.body;
-    if (routeId !== undefined || pickupStopId !== undefined || dropoffStopId !== undefined) {
-      const routeChanging = routeId !== undefined && (routeId ?? null) !== (student.routeId ?? null);
+    const targetId = routeId !== undefined ? routeId : student.routeId;
+    const target = targetId ? await prisma.route.findUnique({ where: { id: targetId }, select: { id: true, flexible: true } }) : null;
+    if (targetId && !target) throw badRequest('The selected route does not exist.');
+    const previousRouteId = student.routeId;
+    const routeChanging = (targetId ?? null) !== (student.routeId ?? null);
+
+    if (target?.flexible && subscription.pickupLat == null && !(student.pickupStopId && !routeChanging)) {
+      throw badRequest('This request has no pick-up point. Ask the parent to send it again with their location.');
+    }
+    if (routeChanging || (!target?.flexible && (pickupStopId !== undefined || dropoffStopId !== undefined))) {
       if (
         routeChanging &&
         student.routeId &&
@@ -103,13 +112,18 @@ router.post(
       ) {
         throw conflict("This student's current route has a trip in progress. Change the route after the trip ends.");
       }
-      const assignment = await resolveRouteAssignment({ routeId, pickupStopId, dropoffStopId }, student);
-      if (!assignment.routeId || !assignment.pickupStopId) throw badRequest('Choose the route and the stop of this child.');
+      // On a flexible route the stop comes from the parent's point when the route is rebuilt.
+      const assignment = await resolveRouteAssignment(
+        target?.flexible ? { routeId: targetId, pickupStopId: null, dropoffStopId: null } : { routeId: targetId, pickupStopId, dropoffStopId },
+        student,
+      );
+      if (!assignment.routeId || (!target?.flexible && !assignment.pickupStopId)) throw badRequest('Choose the route and the stop of this child.');
       const before = student.busId;
       student = await prisma.student.update({ where: { id: student.id }, data: assignment, include: { parents: { select: { id: true } } } });
       await refreshParentBusRooms(student.parents.map((p) => p.id), [before]);
     }
-    if (!student.routeId || !student.pickupStopId) throw badRequest('Choose the route and the stop of this child before confirming.');
+    if (!student.routeId) throw badRequest('Choose the route of this child before confirming.');
+    if (!target?.flexible && !student.pickupStopId) throw badRequest('Choose the route and the stop of this child before confirming.');
 
     await decide(subscription, req, 'approved', req.body.note);
     await auditReq(req, 'subscription.approve', {
@@ -117,6 +131,12 @@ router.post(
       entityId: subscription.id,
       summary: `Confirmed the bus subscription of ${student.fullName} for ${monthLabel(subscription.month)}`,
     });
+    // A flexible route follows its confirmed children right away (for the current month).
+    if (subscription.month === monthKey()) {
+      if (target?.flexible) await rebuildFlexibleRoute(target.id);
+      if (routeChanging && previousRouteId) await rebuildFlexibleRoute(previousRouteId);
+      student = await prisma.student.findUnique({ where: { id: student.id }, include: { parents: { select: { id: true } } } });
+    }
     await notifyDecision(subscription, student, { status: 'approved', note: req.body.note });
     res.json({ ok: true });
   },
@@ -143,6 +163,7 @@ router.post('/:id/cancel', paramId(), validate(z.object({ note })), async (req, 
     entityId: subscription.id,
     summary: `Cancelled the bus subscription of ${subscription.student.fullName} for ${monthLabel(subscription.month)}`,
   });
+  if (subscription.month === monthKey() && subscription.student.routeId) await rebuildFlexibleRoute(subscription.student.routeId);
   await notifyDecision(subscription, subscription.student, { status: 'cancelled', note: req.body.note });
   res.json({ ok: true });
 });

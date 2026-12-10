@@ -55,6 +55,8 @@ interface Draft {
   morningDeparture: string;
   schoolArrivalTime: string;
   afternoonDeparture: string;
+  /** Stops rebuilt from the confirmed children's home points */
+  flexible: boolean;
 }
 type MapMode = 'stop' | 'depot' | 'school' | null;
 
@@ -82,6 +84,7 @@ function draftFromRoute({ route: r, students }: RouteDetail): Draft {
     morningDeparture: r.morningDeparture,
     schoolArrivalTime: r.schoolArrivalTime,
     afternoonDeparture: r.afternoonDeparture,
+    flexible: r.flexible ?? false,
   };
 }
 
@@ -100,6 +103,7 @@ function newDraft(routes: Route[]): Draft {
     morningDeparture: '07:00',
     schoolArrivalTime: '07:45',
     afternoonDeparture: '16:00',
+    flexible: true,
   };
 }
 
@@ -287,7 +291,8 @@ function RouteEditor({ id }: { id: string }) {
         morningDeparture: d.morningDeparture,
         schoolArrivalTime: d.schoolArrivalTime,
         afternoonDeparture: d.afternoonDeparture,
-        stopAssignments: Object.fromEntries(d.stops.map((s) => [s.id, s.studentIds])),
+        flexible: d.flexible,
+        ...(d.flexible ? {} : { stopAssignments: Object.fromEntries(d.stops.map((s) => [s.id, s.studentIds])) }),
         ...(isNew ? {} : { isActive: d.isActive, notifyParents }),
       };
       return isNew ? api.post<{ route: Route }>('/routes', body) : api.patch<{ route: Route }>(`/routes/${id}`, body);
@@ -422,7 +427,7 @@ function RouteEditor({ id }: { id: string }) {
                 key={s.id}
                 position={[s.lat, s.lng]}
                 icon={stopIcon(i + 1, { color: draft.color, selected })}
-                draggable
+                draggable={!draft.flexible}
                 zIndexOffset={selected ? 1000 : 0}
                 eventHandlers={{
                   click: () => selectStop(s.id),
@@ -441,9 +446,11 @@ function RouteEditor({ id }: { id: string }) {
         </BaseMap>
 
         <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-wrap gap-2">
-          <MapButton label={mode === 'stop' ? 'Done adding stops' : 'Add stops on the map'} onClick={() => setMode(mode === 'stop' ? null : 'stop')} active={mode === 'stop'}>
-            <Plus /> {mode === 'stop' ? 'Done' : 'Add stops'}
-          </MapButton>
+          {!draft.flexible && (
+            <MapButton label={mode === 'stop' ? 'Done adding stops' : 'Add stops on the map'} onClick={() => setMode(mode === 'stop' ? null : 'stop')} active={mode === 'stop'}>
+              <Plus /> {mode === 'stop' ? 'Done' : 'Add stops'}
+            </MapButton>
+          )}
           <MapButton label="Place the bus depot" onClick={() => setMode(mode === 'depot' ? null : 'depot')} active={mode === 'depot'}>
             <Warehouse /> Depot
           </MapButton>
@@ -577,9 +584,27 @@ function RouteEditor({ id }: { id: string }) {
             />
           </Section>
 
+          <label className="flex items-center justify-between gap-4 rounded-xl border p-3">
+            <span>
+              <span className="block text-sm font-semibold">Flexible route</span>
+              <span className="block text-xs text-muted-foreground">
+                Stops follow the pick-up points parents give when they ask for the bus. They are rebuilt each time a child is confirmed or
+                cancelled and at the start of each month, in the shortest order.
+              </span>
+            </span>
+            <Switch
+              checked={draft.flexible}
+              onCheckedChange={(v) => {
+                update({ flexible: v });
+                if (v && mode === 'stop') setMode(null);
+              }}
+            />
+          </label>
+
           <Section
             title={`Stops (${draft.stops.length})`}
             action={
+              draft.flexible ? null : (
               <div className="flex gap-2">
                 <Button
                   variant="outline"
@@ -594,9 +619,17 @@ function RouteEditor({ id }: { id: string }) {
                   <Plus /> {mode === 'stop' ? 'Done' : 'Add'}
                 </Button>
               </div>
+              )
             }
           >
-            {draft.stops.length === 0 ? (
+            {draft.flexible && (
+              <p className="rounded-xl border border-sky/30 bg-sky/5 p-3 text-sm">
+                {draft.stops.length
+                  ? 'These stops are the pick-up points of this month’s confirmed children. They are updated automatically.'
+                  : 'No stop yet: stops appear when children with a pick-up point are confirmed on this route.'}
+              </p>
+            )}
+            {draft.flexible ? null : draft.stops.length === 0 ? (
               <p className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
                 Click <span className="font-semibold text-foreground">Add</span>, then click the map where the bus should stop. Drag markers to adjust.
               </p>

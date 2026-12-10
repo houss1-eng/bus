@@ -187,6 +187,8 @@ model Route {
   morningDeparture   String   @default("07:00")
   schoolArrivalTime  String   @default("07:40")
   afternoonDeparture String   @default("16:00")
+  // Flexible: stops are rebuilt from the home points of the children confirmed for the month
+  flexible           Boolean  @default(false)
   isActive           Boolean  @default(true)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -333,6 +335,11 @@ model Subscription {
   requestedById String?
   requestedBy   User?              @relation("SubscriptionRequester", fields: [requestedById], references: [id], onDelete: SetNull)
   parentNote    String             @default("")
+  // Contact phone and the point where the child is picked up, given by the parent
+  phone         String             @default("")
+  pickupLat     Float?
+  pickupLng     Float?
+  pickupAddress String             @default("")
   decidedById   String?
   decidedBy     User?              @relation("SubscriptionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
   decidedAt     DateTime?

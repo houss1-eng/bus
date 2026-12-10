@@ -4,6 +4,8 @@ import { EmptyState, ErrorState } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { UserAvatar } from '@/components/common/UserAvatar';
 import { Page } from '@/components/layout/AppShell';
+import { Phone } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/misc';
 import { useNotifications } from '@/contexts/NotificationsContext';
@@ -33,7 +35,11 @@ export default function DriverStudentsPage() {
   // A child whose stop was removed from the route is still listed.
   const stopIds = new Set((data?.route?.stops ?? []).map((s) => s.id));
   const withoutStop = (data?.items ?? []).filter((it) => !it.student.pickupStopId || !stopIds.has(it.student.pickupStopId));
-  if (withoutStop.length) stops.push({ stop: { id: 'none', name: 'Stop to be confirmed', order: 999, pickupTime: '', dropoffTime: '' }, index: 0, children: withoutStop });
+  if (withoutStop.length) {
+    // On a flexible route, next month's children get their stop when that month's route is planned.
+    const name = data?.route?.flexible ? 'Stop planned at the start of the month' : 'Stop to be confirmed';
+    stops.push({ stop: { id: 'none', name, address: '', order: 999, pickupTime: '', dropoffTime: '' }, index: 0, children: withoutStop });
+  }
   const total = data?.items.length ?? 0;
 
   return (
@@ -86,17 +92,27 @@ export default function DriverStudentsPage() {
               <span className="grid size-8 place-items-center rounded-full text-sm font-bold text-white" style={{ background: data?.route?.color }}>
                 {index || '?'}
               </span>
-              <p className="min-w-0 flex-1 truncate font-bold">{stop.name}</p>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{stop.name}</p>
+                {stop.address && <p className="truncate text-xs text-muted-foreground">{stop.address}</p>}
+              </div>
               {stop.pickupTime && <span className="text-sm font-semibold text-muted-foreground tabular-nums">{stop.pickupTime}</span>}
             </div>
             <div className="divide-y">
-              {children.map(({ id, student }) => (
+              {children.map(({ id, student, phone }) => (
                 <div key={id} className="flex items-center gap-3 px-4 py-3">
                   <UserAvatar name={student.fullName} src={student.photo} emoji="🧒" className="size-11" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-base font-semibold">{student.fullName}</p>
                     {student.grade && <p className="text-sm text-muted-foreground">{student.grade}</p>}
                   </div>
+                  {phone && (
+                    <Button asChild variant="outline" size="icon" aria-label={`Call the parents of ${student.fullName}`}>
+                      <a href={`tel:${phone.replace(/[^+\d]/g, '')}`}>
+                        <Phone />
+                      </a>
+                    </Button>
+                  )}
                 </div>
               ))}
             </div>

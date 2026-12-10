@@ -15,8 +15,12 @@ import { SimpleSelect } from '@/components/ui/select';
 import { useNotifications } from '@/contexts/NotificationsContext';
 import { ApiError, api, qs } from '@/lib/api';
 import { SUBSCRIPTION_STATUS } from '@/lib/labels';
+import { Marker } from 'react-leaflet';
+import { BaseMap, FitBounds } from '@/components/map/BaseMap';
+import { emojiIcon, stopIcon } from '@/components/map/icons';
+import { haversine } from '@/lib/geo';
 import { useRoutes } from '@/lib/queries';
-import type { AdminSubscription, SubscriptionStatus } from '@/lib/types';
+import type { AdminSubscription, Route, SubscriptionStatus } from '@/lib/types';
 import { cn, formatDate, monthLabel } from '@/lib/utils';
 
 interface ListResponse {
@@ -122,7 +126,7 @@ export default function SubscriptionsPage() {
             </TableCell>
             <TableCell>
               <p className="min-w-32 font-medium">{s.requestedBy?.fullName ?? '—'}</p>
-              <p className="text-xs whitespace-nowrap text-muted-foreground">{s.requestedBy?.phone || s.requestedBy?.email}</p>
+              <p className="text-xs whitespace-nowrap text-muted-foreground">{s.phone || s.requestedBy?.phone || s.requestedBy?.email}</p>
             </TableCell>
             <TableCell>
               {s.student.route ? (
@@ -135,6 +139,9 @@ export default function SubscriptionsPage() {
                 </div>
               ) : (
                 <span className="text-sm text-muted-foreground">No route yet</span>
+              )}
+              {s.pickupAddress && (
+                <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">📍 {s.pickupAddress}</p>
               )}
               {s.parentNote && <p className="mt-1 max-w-64 min-w-48 text-xs text-muted-foreground italic">“{s.parentNote}”</p>}
             </TableCell>
@@ -183,30 +190,65 @@ function useDone(message: string, onClose: () => void) {
   };
 }
 
+/** The route passing closest to a point (by its depot, stops and school). */
+function nearestRoute(routes: Route[], point: { lat: number; lng: number }) {
+  let best: Route | null = null;
+  let bestD = Infinity;
+  for (const r of routes) {
+    for (const p of [r.startingPoint, ...r.stops, r.destination]) {
+      const d = haversine(p, point);
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+  }
+  return best;
+}
+
+const homeIcon = emojiIcon('🏠', { size: 32, anchor: 'bottom' });
+const schoolIcon = emojiIcon('🏫', { size: 24 });
+
 function ApproveDialog({ sub, onClose }: { sub: AdminSubscription | null; onClose: () => void }) {
   const routes = useRoutes();
   const [form, setForm] = useState({ routeId: '', pickupStopId: '', dropoffStopId: '', note: '' });
   const [error, setError] = useState<string | null>(null);
   const done = useDone('Subscription confirmed · the parents and the driver are notified', onClose);
+  const home = sub && sub.pickupLat != null && sub.pickupLng != null ? { lat: sub.pickupLat, lng: sub.pickupLng } : null;
+  const allRoutes = routes.data?.items ?? [];
 
   useEffect(() => {
     if (!sub) return;
     setError(null);
+    // A child without a route starts on the route passing closest to their home.
+    const routeId = sub.student.routeId ?? (home && allRoutes.length ? nearestRoute(allRoutes, home)?.id ?? '' : '');
+    const route = allRoutes.find((r) => r.id === routeId);
+    const nearestStop =
+      home && route && !route.flexible && !sub.student.pickupStopId
+        ? [...route.stops].sort((a, b) => haversine(a, home) - haversine(b, home))[0]?.id ?? ''
+        : '';
     setForm({
-      routeId: sub.student.routeId ?? '',
-      pickupStopId: sub.student.pickupStopId ?? '',
+      routeId,
+      pickupStopId: sub.student.routeId === routeId ? sub.student.pickupStopId ?? '' : nearestStop,
       dropoffStopId: sub.student.dropoffStopId && sub.student.dropoffStopId !== sub.student.pickupStopId ? sub.student.dropoffStopId : '',
       note: '',
     });
-  }, [sub]);
+    // Once per request, when the routes are loaded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sub, routes.data]);
 
-  const route = routes.data?.items.find((r) => r.id === form.routeId);
+  const route = allRoutes.find((r) => r.id === form.routeId);
+  const flexible = Boolean(route?.flexible);
   const stopOptions = (route?.stops ?? []).map((s, i) => ({ value: s.id, label: `${i + 1}. ${s.name}${s.pickupTime ? ` · ${s.pickupTime}` : ''}` }));
 
   const approve = useMutation({
     mutationFn: () => {
       const s = sub!.student;
       const dropoff = form.dropoffStopId || form.pickupStopId;
+      if (flexible) {
+        // The stop of a flexible route comes from the parent's point.
+        return api.post(`/subscriptions/${sub!.id}/approve`, { note: form.note.trim(), ...(form.routeId !== (s.routeId ?? '') ? { routeId: form.routeId } : {}) });
+      }
       const changed = form.routeId !== (s.routeId ?? '') || form.pickupStopId !== (s.pickupStopId ?? '') || dropoff !== (s.dropoffStopId ?? '');
       return api.post(`/subscriptions/${sub!.id}/approve`, {
         note: form.note.trim(),
@@ -220,55 +262,94 @@ function ApproveDialog({ sub, onClose }: { sub: AdminSubscription | null; onClos
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!form.routeId || !form.pickupStopId) return setError('Choose the route and the stop where the bus picks this child up.');
+    if (!form.routeId) return setError('Choose the route of this child.');
+    if (!flexible && !form.pickupStopId) return setError('Choose the stop where the bus picks this child up.');
     approve.mutate();
   };
 
   return (
     <Dialog open={Boolean(sub)} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Confirm {sub?.student.fullName}</DialogTitle>
           <DialogDescription>
-            {sub && monthLabel(sub.month)}. Check the route and the stop: the child is added to that bus driver's list, and the parents and the driver are notified.
+            {sub && monthLabel(sub.month)}. The child is added to the driver's list of that route, and the parents and the driver are notified.
           </DialogDescription>
         </DialogHeader>
         <form id="approve-form" onSubmit={submit} className="grid gap-4">
           {error && <div className="rounded-xl bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">{error}</div>}
+          {sub && (sub.phone || sub.pickupAddress) && (
+            <div className="grid gap-1 rounded-xl bg-muted px-4 py-3 text-sm">
+              {sub.phone && (
+                <p>
+                  <span className="font-semibold">Phone:</span> {sub.phone}
+                </p>
+              )}
+              {sub.pickupAddress && (
+                <p>
+                  <span className="font-semibold">Landmark:</span> {sub.pickupAddress}
+                </p>
+              )}
+            </div>
+          )}
+          {home && (
+            <div className="h-48 overflow-hidden rounded-xl border">
+              <BaseMap center={[home.lat, home.lng]} zoom={15}>
+                <FitBounds
+                  points={[[home.lat, home.lng], ...(route ? [[route.destination.lat, route.destination.lng] as [number, number]] : [])]}
+                  fitKey={`${sub?.id}:${form.routeId}`}
+                  padding={30}
+                />
+                <Marker position={[home.lat, home.lng]} icon={homeIcon} />
+                {route && <Marker position={[route.destination.lat, route.destination.lng]} icon={schoolIcon} interactive={false} />}
+                {route &&
+                  !flexible &&
+                  route.stops.map((st, i) => (
+                    <Marker key={st.id} position={[st.lat, st.lng]} icon={stopIcon(i + 1, { color: route.color, selected: st.id === form.pickupStopId })} interactive={false} />
+                  ))}
+              </BaseMap>
+            </div>
+          )}
           {sub?.parentNote && (
             <div className="rounded-xl bg-muted px-4 py-3 text-sm">
               <span className="font-semibold">Parent's message:</span> {sub.parentNote}
             </div>
           )}
-          <Field label="Route *">
+          <Field label="Route *" hint={home && !sub?.student.routeId ? 'The route passing closest to the pick-up point is suggested.' : undefined}>
             <SimpleSelect
               value={form.routeId}
               onValueChange={(v) => setForm((f) => ({ ...f, routeId: v, pickupStopId: '', dropoffStopId: '' }))}
               placeholder="Choose a route"
-              options={(routes.data?.items ?? []).map((r) => ({ value: r.id, label: r.name }))}
+              options={allRoutes.map((r) => ({ value: r.id, label: `${r.name}${r.flexible ? ' · flexible' : ''}` }))}
             />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Pick-up stop *">
-              <SimpleSelect
-                value={form.pickupStopId}
-                onValueChange={(v) => setForm((f) => ({ ...f, pickupStopId: v }))}
-                placeholder={form.routeId ? 'Choose a stop' : 'Choose a route first'}
-                options={stopOptions}
-                disabled={!form.routeId}
-              />
-            </Field>
-            <Field label="Drop-off stop">
-              <SimpleSelect
-                value={form.dropoffStopId}
-                onValueChange={(v) => setForm((f) => ({ ...f, dropoffStopId: v }))}
-                noneLabel="Same as pick-up"
-                placeholder="Same as pick-up"
-                options={stopOptions}
-                disabled={!form.routeId}
-              />
-            </Field>
-          </div>
+          {flexible ? (
+            <p className="rounded-xl border border-sky/30 bg-sky/5 px-4 py-3 text-sm">
+              Flexible route: a stop is placed at the parent's pick-up point, and the order and times of the route are recalculated.
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Pick-up stop *" hint={home ? 'The stop closest to the pick-up point is suggested.' : undefined}>
+                <SimpleSelect
+                  value={form.pickupStopId}
+                  onValueChange={(v) => setForm((f) => ({ ...f, pickupStopId: v }))}
+                  placeholder={form.routeId ? 'Choose a stop' : 'Choose a route first'}
+                  options={stopOptions}
+                  disabled={!form.routeId}
+                />
+              </Field>
+              <Field label="Drop-off stop">
+                <SimpleSelect
+                  value={form.dropoffStopId}
+                  onValueChange={(v) => setForm((f) => ({ ...f, dropoffStopId: v }))}
+                  noneLabel="Same as pick-up"
+                  placeholder="Same as pick-up"
+                  options={stopOptions}
+                  disabled={!form.routeId}
+                />
+              </Field>
+            </div>
+          )}
           <Field label="Note to the parents" hint="Optional, for example a payment receipt number." htmlFor="approve-note">
             <Textarea id="approve-note" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} maxLength={300} rows={2} />
           </Field>

@@ -185,6 +185,7 @@ function DriverReady({ data }: { data: DriverOverview }) {
                     <p className="mb-1.5 flex items-center gap-2 text-sm font-semibold">
                       <span className="grid size-6 place-items-center rounded-full bg-sky/15 text-xs font-bold text-sky">{i + 1}</span>
                       {stop.name}
+                      {stop.address && <span className="truncate text-xs font-normal text-muted-foreground">· {stop.address}</span>}
                       <span className="ml-auto text-xs font-medium text-muted-foreground">{stop.pickupTime}</span>
                     </p>
                     <div className="flex flex-wrap gap-1.5 pl-8">
