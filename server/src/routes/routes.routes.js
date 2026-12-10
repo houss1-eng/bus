@@ -10,6 +10,7 @@ import { MESSAGES, sendNotifications } from '../services/notification.service.js
 import { emitToBus } from '../services/realtime.js';
 import { buildPlan, fetchRoadGeometry, optimizeStopOrder, polylineLength, publicPlan, routeMetrics } from '../services/routePlan.service.js';
 import { rebuildFlexibleRoute } from '../services/flexRoute.service.js';
+import { monthKey } from '../utils/time.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 
 const router = Router();
@@ -236,11 +237,21 @@ router.delete('/:id', paramId(), async (req, res) => {
   if (await prisma.trip.findFirst({ where: { routeId: route.id, status: 'in_progress' }, select: { id: true } })) {
     throw conflict('This route has a trip in progress.');
   }
+  // Confirmed months of this route's children (this month and later) go back to the school,
+  // which confirms them again on another route: without a route no driver has them.
+  const { count: reopened } = await prisma.subscription.updateMany({
+    where: { status: 'approved', month: { gte: monthKey() }, student: { routeId: route.id } },
+    data: { status: 'pending', decidedById: null, decidedAt: null, adminNote: '' },
+  });
   await prisma.student.updateMany({ where: { routeId: route.id }, data: { busId: null } });
   await prisma.trip.deleteMany({ where: { routeId: route.id, status: 'scheduled' } });
   // Stops cascade; students lose their route/stops (SET NULL); past trips keep their history.
   await prisma.route.delete({ where: { id: route.id } });
-  await auditReq(req, 'route.delete', { entityType: 'route', entityId: route.id, summary: `Deleted route ${route.name}` });
+  await auditReq(req, 'route.delete', {
+    entityType: 'route',
+    entityId: route.id,
+    summary: `Deleted route ${route.name}${reopened ? ` · ${reopened} confirmed subscription(s) waiting for a new route` : ''}`,
+  });
   res.json({ ok: true });
 });
 
