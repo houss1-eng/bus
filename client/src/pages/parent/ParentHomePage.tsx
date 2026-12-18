@@ -10,7 +10,7 @@ import { UserAvatar } from '@/components/common/UserAvatar';
 import { AnimatedBusMarker } from '@/components/map/AnimatedBusMarker';
 import { BaseMap, FitBounds, FollowPosition, MapRef } from '@/components/map/BaseMap';
 import { MapButton } from '@/components/map/MapOverlay';
-import { RoutePath, WaypointMarkers } from '@/components/map/RouteLayers';
+import { WaypointMarkers } from '@/components/map/RouteLayers';
 import { TripTimeline } from '@/components/trip/TripTimeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -152,7 +152,6 @@ function ChildTracker({
       {/* ── Map ─────────────────────────────────────────────── */}
       <div className="relative h-[50dvh] min-h-[320px] shrink-0 lg:h-auto lg:flex-1">
         <BaseMap center={stop ? [stop.lat, stop.lng] : undefined} zoom={14}>
-          {plan && <RoutePath plan={plan} along={live?.progress.distanceAlong} color={child.route?.color} />}
           {plan && <WaypointMarkers plan={plan} reachedKeys={reachedKeys} highlightStopIds={stopId ? [stopId] : []} color={child.route?.color} />}
           {position && child.bus && (
             <AnimatedBusMarker
@@ -385,6 +384,13 @@ function TodayCard({ child }: { child: ParentChild }) {
       queryClient.invalidateQueries({ queryKey: PARENT_OVERVIEW_KEY });
     },
   });
+  const late = useMutation({
+    mutationFn: (minutes: number) => api.post(`/parent/children/${child.student.id}/late`, { minutes }),
+    onSuccess: (_d, minutes) => {
+      toast.success(`The driver knows ${name} is about ${minutes} minutes late.`);
+      queryClient.invalidateQueries({ queryKey: PARENT_OVERVIEW_KEY });
+    },
+  });
   if (!child.today.length) return null;
   return (
     <Card>
@@ -415,6 +421,24 @@ function TodayCard({ child }: { child: ParentChild }) {
                     {st && st.pickupStatus === 'waiting' && t.status === 'in_progress' && <li>⚪ Waiting for pick-up</li>}
                   </ul>
                 )}
+                {/* Morning: "my child is a few minutes late, please wait" (once, before the pick-up). */}
+                {t.direction === 'morning' && day && !day.absent && day.lateMinutes > 0 && (
+                  <p className="mt-1 font-semibold text-amber-700 dark:text-amber-300">⏱️ The driver knows {name} is about {day.lateMinutes} min late</p>
+                )}
+                {t.direction === 'morning' &&
+                  day &&
+                  !day.absent &&
+                  day.lateMinutes === 0 &&
+                  (t.status === 'scheduled' || (t.status === 'in_progress' && st?.pickupStatus === 'waiting')) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-semibold text-muted-foreground">⏱️ Running late?</span>
+                      {[2, 5, 10].map((m) => (
+                        <Button key={m} size="sm" variant="outline" disabled={late.isPending} onClick={() => late.mutate(m)}>
+                          {m} min
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 {day?.canChange && (
                   <div className="mt-2">
                     {day.absent ? (

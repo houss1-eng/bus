@@ -33,11 +33,14 @@ export function LocationPicker({
   onChange,
   school,
   className = 'h-64',
+  readOnly = false,
 }: {
   value: LatLng | null;
   onChange: (point: LatLng) => void;
   school?: LatLng | null;
   className?: string;
+  /** Shows the point without letting it move */
+  readOnly?: boolean;
 }) {
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,25 +71,25 @@ export function LocationPicker({
     <div className="grid gap-2">
       <div className={`relative overflow-hidden rounded-xl border ${className}`}>
         <BaseMap center={center} zoom={value ? 17 : 14}>
-          <MapClick onClick={set} />
+          {!readOnly && <MapClick onClick={set} />}
           <PanTo point={value} version={version} />
           {school && <Marker position={[school.lat, school.lng]} icon={schoolIcon} interactive={false} />}
           {value && (
             <Marker
               position={[value.lat, value.lng]}
               icon={homeIcon}
-              draggable
+              draggable={!readOnly}
               eventHandlers={{ dragend: (e) => set(e.target.getLatLng().lat, e.target.getLatLng().lng) }}
             />
           )}
         </BaseMap>
-        {!value && (
+        {!value && !readOnly && (
           <div className="pointer-events-none absolute inset-x-0 top-2 z-[400] mx-auto w-fit rounded-full bg-card/95 px-3 py-1 text-xs font-semibold shadow">
             Tap the map where your child waits for the bus
           </div>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={readOnly ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
         <Button type="button" variant="outline" size="sm" onClick={locate} loading={locating}>
           <LocateFixed /> Use my current location
         </Button>

@@ -348,6 +348,8 @@ export interface ParentChild {
 
 export interface RideDay {
   absent: boolean;
+  /** Morning trip: minutes the parent asked the driver to wait (0 = not late) */
+  lateMinutes: number;
   tripStatus: TripStatus | null;
   canChange: boolean;
 }
@@ -391,6 +393,8 @@ export interface DriverOverview {
   students: DriverStudent[];
   /** Children whose parents said they are not riding today */
   absentToday?: Record<Direction, string[]>;
+  /** "Running late" messages from parents for this morning's trip, by student id */
+  lateToday?: Record<string, { minutes: number; at: string }>;
   todayTrips: Trip[];
   activeTrip: (Trip & { snapshot: LiveUpdate | null }) | null;
   statuses: StudentTripStatus[];

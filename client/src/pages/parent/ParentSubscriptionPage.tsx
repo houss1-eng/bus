@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Textarea } from '@/components/ui/input';
 import { Field } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/misc';
+import { Checkbox, Skeleton } from '@/components/ui/misc';
 import { useNotifications } from '@/contexts/NotificationsContext';
 import { ApiError, api } from '@/lib/api';
 import { SUBSCRIPTION_STATUS } from '@/lib/labels';
@@ -40,6 +40,7 @@ export default function ParentSubscriptionPage() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: KEY, queryFn: () => api.get<SubscriptionsResponse>('/parent/subscriptions') });
   const [asking, setAsking] = useState<{ child: SubscriptionChild; month: string } | null>(null);
+  const [moving, setMoving] = useState<SubscriptionChild | null>(null);
 
   // A decision arrives as a notification: refresh the statuses when one comes in.
   const { unreadCount } = useNotifications();
@@ -93,9 +94,17 @@ export default function ParentSubscriptionPage() {
                 </p>
                 {(() => {
                   const last = lastPoint(data.items, child.id);
+                  const current = data.items.some((i) => i.studentId === child.id && data.months.includes(i.month) && (i.status === 'pending' || i.status === 'approved'));
                   return last ? (
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                      <MapPin className="size-3.5" /> Pick-up point: {last.address || 'set on the map'}
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <MapPin className="size-3.5" /> Pick-up point: {last.address || 'set on the map'}
+                      </span>
+                      {current && (
+                        <button type="button" className="font-semibold text-sky hover:underline" onClick={() => setMoving(child)}>
+                          We moved house
+                        </button>
+                      )}
                     </p>
                   ) : null;
                 })()}
@@ -161,6 +170,12 @@ export default function ParentSubscriptionPage() {
         defaults={asking && data ? { phone: lastPoint(data.items, asking.child.id)?.phone || data.phone, ...lastPoint(data.items, asking.child.id) } : null}
         school={data?.school ?? null}
       />
+      <MoveDialog
+        child={moving}
+        onClose={() => setMoving(null)}
+        current={moving && data ? lastPoint(data.items, moving.id) : null}
+        school={data?.school ?? null}
+      />
     </Page>
   );
 }
@@ -181,10 +196,15 @@ function RequestDialog({
   const [phone, setPhone] = useState('');
   const [point, setPoint] = useState<LatLng | null>(null);
   const [address, setAddress] = useState('');
+  const [moved, setMoved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The pick-up point stays the same from month to month, unless the family moved house.
+  const known = Boolean(defaults?.point);
+  const locked = known && !moved;
 
   useEffect(() => {
     if (!value) return;
+    setMoved(false);
     setNote('');
     setError(null);
     setPhone(defaults?.phone ?? '');
@@ -204,6 +224,7 @@ function RequestDialog({
         pickupLat: point!.lat,
         pickupLng: point!.lng,
         pickupAddress: address.trim(),
+        movedHouse: moved,
       }),
     meta: { silent: true },
     onSuccess: () => {
@@ -244,11 +265,30 @@ function RequestDialog({
               <Input id="sub-phone" type="tel" inputMode="tel" autoComplete="tel" className="pl-9" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} placeholder="+216 22 000 000" />
             </div>
           </Field>
-          <Field label="Pick-up point *">
-            <LocationPicker value={point} onChange={setPoint} school={school} />
+          <Field label="Pick-up point *" hint={locked ? 'Same pick-up point as before.' : undefined}>
+            <LocationPicker value={point} onChange={setPoint} school={school} readOnly={locked} className={locked ? 'h-40' : 'h-64'} />
           </Field>
+          {known && (
+            <label className="flex items-start gap-3 rounded-xl border p-3 text-sm">
+              <Checkbox
+                checked={moved}
+                onCheckedChange={(v) => {
+                  setMoved(v === true);
+                  if (v !== true) {
+                    setPoint(defaults?.point ?? null);
+                    setAddress(defaults?.address ?? '');
+                  }
+                }}
+                className="mt-0.5"
+              />
+              <span>
+                <span className="block font-semibold">We moved house</span>
+                <span className="block text-xs text-muted-foreground">The pick-up point can only change when the family moves. Tick to set the new address.</span>
+              </span>
+            </label>
+          )}
           <Field label="Landmark" hint="Optional: a street or a landmark that helps the driver, for example “in front of the pharmacy”." htmlFor="sub-address">
-            <Input id="sub-address" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={160} />
+            <Input id="sub-address" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={160} disabled={locked} />
           </Field>
           <Field label="Message to the school" hint="Optional, for example a payment detail." htmlFor="sub-note">
             <Textarea id="sub-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} rows={2} />
@@ -260,6 +300,90 @@ function RequestDialog({
           </Button>
           <Button type="submit" form="subscription-form" loading={send.isPending}>
             <Send /> Send request
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The family moved house: a new pick-up point for the child's current bus subscriptions. */
+function MoveDialog({
+  child,
+  onClose,
+  current,
+  school,
+}: {
+  child: SubscriptionChild | null;
+  onClose: () => void;
+  current: { point: LatLng; address: string } | null;
+  school: LatLng | null;
+}) {
+  const queryClient = useQueryClient();
+  const [point, setPoint] = useState<LatLng | null>(null);
+  const [address, setAddress] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!child) return;
+    setPoint(current?.point ?? null);
+    setAddress('');
+    setConfirmed(false);
+    setError(null);
+    // Only when the dialog opens for a child.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [child]);
+
+  const move = useMutation({
+    mutationFn: () =>
+      api.post(`/parent/children/${child!.id}/move`, { pickupLat: point!.lat, pickupLng: point!.lng, pickupAddress: address.trim(), movedHouse: true }),
+    meta: { silent: true },
+    onSuccess: () => {
+      toast.success('New pick-up point saved · the school and the driver are notified');
+      queryClient.invalidateQueries({ queryKey: KEY });
+      onClose();
+    },
+    onError: (err) => setError(err instanceof ApiError ? err.message : 'Could not save the new address.'),
+  });
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!confirmed) return setError('Confirm that you moved house.');
+    if (!point) return setError('Put the new pick-up point on the map.');
+    move.mutate();
+  };
+
+  return (
+    <Dialog open={Boolean(child)} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[92dvh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <MapPin className="size-5 text-sky" /> We moved house
+          </DialogTitle>
+          <DialogDescription>
+            {child?.fullName}: the new pick-up point replaces the old one for this month and the next. The bus route is updated and the driver is told.
+          </DialogDescription>
+        </DialogHeader>
+        <form id="move-form" onSubmit={submit} className="grid gap-4">
+          {error && <div className="rounded-xl bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">{error}</div>}
+          <Field label="New pick-up point *">
+            <LocationPicker value={point} onChange={setPoint} school={school} />
+          </Field>
+          <Field label="Landmark" hint="Optional: a street or a landmark that helps the driver." htmlFor="move-address">
+            <Input id="move-address" value={address} onChange={(e) => setAddress(e.target.value)} maxLength={160} />
+          </Field>
+          <label className="flex items-start gap-3 rounded-xl border p-3 text-sm">
+            <Checkbox checked={confirmed} onCheckedChange={(v) => setConfirmed(v === true)} className="mt-0.5" />
+            <span className="font-semibold">We moved to a new home</span>
+          </label>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="move-form" loading={move.isPending}>
+            Save the new address
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -14,13 +14,14 @@ export function emojiIcon(emoji: string, { size = 30, anchor = 'center' as 'cent
   });
 }
 
+/** A stop: a map pin in the route colour with its number (grey once the bus has passed). */
 export function stopIcon(label: string | number, { color = '#3B82F6', reached = false, selected = false } = {}) {
   return L.divIcon({
     className: 'emoji-marker-wrap',
-    html: `<div class="stop-dot ${reached ? 'reached' : ''} ${selected ? 'selected' : ''}" style="color:${color}">${escapeHtml(String(label))}</div>`,
-    iconSize: [22, 22],
-    iconAnchor: [11, 11],
-    tooltipAnchor: [0, -12],
+    html: `<div class="stop-pin ${reached ? 'reached' : ''} ${selected ? 'selected' : ''}" style="--pin:${color}"><span>${escapeHtml(String(label))}</span></div>`,
+    iconSize: [30, 38],
+    iconAnchor: [15, 37],
+    tooltipAnchor: [0, -34],
   });
 }
 

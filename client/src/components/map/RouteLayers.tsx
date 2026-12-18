@@ -1,25 +1,6 @@
-import { useMemo } from 'react';
-import { Marker, Polyline, Tooltip } from 'react-leaflet';
-import { splitPath } from '@/lib/geo';
+import { Marker, Tooltip } from 'react-leaflet';
 import type { Plan } from '@/lib/types';
 import { emojiIcon, stopIcon } from './icons';
-
-/** Route line: travelled part in grey, remaining part in the route colour. */
-export function RoutePath({ plan, along, color = '#3B82F6', dimmed = false }: { plan: Plan; along?: number | null; color?: string; dimmed?: boolean }) {
-  const [done, todo] = useMemo(() => (along && along > 0 ? splitPath(plan, along) : [[], plan.path]), [plan, along]);
-  if (plan.path.length < 2) return null;
-  return (
-    <>
-      <Polyline positions={plan.path} pathOptions={{ color: '#ffffff', weight: 9, opacity: dimmed ? 0.4 : 0.85, lineCap: 'round', lineJoin: 'round' }} interactive={false} />
-      {done.length > 1 && (
-        <Polyline positions={done} pathOptions={{ color: '#94a3b8', weight: 5, opacity: 0.9, lineCap: 'round', lineJoin: 'round' }} interactive={false} />
-      )}
-      {todo.length > 1 && (
-        <Polyline positions={todo} pathOptions={{ color, weight: 5, opacity: dimmed ? 0.45 : 0.95, lineCap: 'round', lineJoin: 'round' }} interactive={false} />
-      )}
-    </>
-  );
-}
 
 const schoolIcon = emojiIcon('🏫', { size: 30 });
 const pinIcon = emojiIcon('📍', { size: 34, anchor: 'bottom' });

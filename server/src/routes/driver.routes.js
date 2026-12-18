@@ -7,7 +7,7 @@ import { idSchema, latitude, longitude, paramId, validate } from '../middleware/
 import { getLiveSnapshot, ingestLocation } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
 import { openMonths, subscribedIn } from '../services/subscription.service.js';
-import { absentIds, ridersToday, tripStopOrder } from '../services/ride.service.js';
+import { absentIds, lateToday, ridersToday, tripStopOrder } from '../services/ride.service.js';
 import { endTrip, ensureTripsForDate, reportDelay, startTrip, updateStudentStatus } from '../services/trip.service.js';
 import { badRequest, notFound } from '../utils/errors.js';
 import { stopsInclude } from '../utils/serializers.js';
@@ -53,6 +53,8 @@ router.get('/overview', async (req, res) => {
     route,
     students,
     absentToday,
+    // "Running late" messages from parents for this morning's trip
+    lateToday: await lateToday(students.map((s) => s.id)),
     todayTrips,
     activeTrip: activeTrip && { ...activeTrip, snapshot: await getLiveSnapshot(activeTrip.id) },
     statuses,

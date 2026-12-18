@@ -207,12 +207,70 @@ export async function rideToday(student, todayTrips) {
     const trip = todayTrips.find((t) => t.direction === direction) ?? null;
     const absent = notices.some((n) => n.direction === direction && n.absent);
     const over = trip?.status === 'completed' || trip?.status === 'cancelled';
+    const late = direction === 'morning' ? notices.find((n) => n.direction === 'morning')?.lateMinutes ?? 0 : 0;
     out[direction] = {
       absent,
+      lateMinutes: late,
       tripStatus: trip?.status ?? null,
       // Before the trip: both ways. During it: only "not riding" (the driver may have passed).
       canChange: Boolean(trip) && !over && (trip.status === 'scheduled' || !absent),
     };
   }
   return out;
+}
+
+/** How many minutes a parent can ask the driver to wait. */
+export const LATE_CHOICES = [2, 5, 10];
+
+/**
+ * "My child is a few minutes late, please wait": morning trip only, before the child is picked
+ * up, once a day. The driver is told at once and sees it next to the child.
+ */
+export async function reportLate({ student, minutes, actor }) {
+  const date = dateKey();
+  if (!LATE_CHOICES.includes(minutes)) throw badRequest(`Choose ${LATE_CHOICES.join(', ')} minutes.`);
+  if (!student.routeId) throw badRequest('Your child has no bus route.');
+  const trip = await prisma.trip.findFirst({
+    where: { routeId: student.routeId, scheduledDate: date, direction: 'morning' },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!trip || trip.status === 'completed' || trip.status === 'cancelled') throw conflict("There is no morning trip still to come today.");
+  const notice = await prisma.rideNotice.findUnique({ where: { studentId_date_direction: { studentId: student.id, date, direction: 'morning' } } });
+  if (notice?.absent) throw conflict('Your child is marked as not riding this morning.');
+  if (notice?.lateMinutes) throw conflict('The driver has already been told your child is late this morning.');
+  if (trip.status === 'in_progress') {
+    const status = await prisma.studentTripStatus.findUnique({ where: { tripId_studentId: { tripId: trip.id, studentId: student.id } } });
+    if (status && status.pickupStatus !== 'waiting') throw conflict('Your child has already been picked up or marked absent.');
+  }
+
+  const now = new Date();
+  await prisma.rideNotice.upsert({
+    where: { studentId_date_direction: { studentId: student.id, date, direction: 'morning' } },
+    create: { studentId: student.id, date, direction: 'morning', lateMinutes: minutes, lateAt: now },
+    update: { lateMinutes: minutes, lateAt: now },
+  });
+  const driverId = trip.driverId ?? (await routeDriverId(student.routeId));
+  if (driverId) {
+    const stop = student.pickupStopId ? await prisma.stop.findUnique({ where: { id: student.pickupStopId }, select: { name: true, address: true } }) : null;
+    const where = stop ? ` at ${stop.name}${stop.address ? ` (${stop.address})` : ''}` : '';
+    await sendNotifications([driverId], {
+      type: 'ride_late',
+      title: `${student.fullName} is running late`,
+      message: `⏱️ ${student.fullName} is about ${minutes} minutes late${where}. Please wait for them.`,
+      busId: trip.busId,
+      data: { minutes, date },
+    });
+    emitToUsers([driverId], 'student:late', { tripId: trip.id, studentId: student.id, minutes, at: now });
+  }
+  await audit(actor, 'ride.late', { entityType: 'student', entityId: student.id, summary: `${firstName(student.fullName)} about ${minutes} min late (morning trip of ${date})` });
+  return { minutes, at: now };
+}
+
+/** Today's "running late" messages of the morning trip, by student id. */
+export async function lateToday(studentIds) {
+  const rows = await prisma.rideNotice.findMany({
+    where: { date: dateKey(), direction: 'morning', lateMinutes: { gt: 0 }, studentId: { in: studentIds } },
+    select: { studentId: true, lateMinutes: true, lateAt: true },
+  });
+  return Object.fromEntries(rows.map((r) => [r.studentId, { minutes: r.lateMinutes, at: r.lateAt }]));
 }

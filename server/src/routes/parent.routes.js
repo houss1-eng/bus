@@ -6,8 +6,8 @@ import { haversine } from '../utils/geo.js';
 import { auditReq } from '../services/audit.service.js';
 import { getLiveSnapshot } from '../services/gps.service.js';
 import { buildPlan, publicPlan } from '../services/routePlan.service.js';
-import { notifyAdminsOfRequest, openMonths } from '../services/subscription.service.js';
-import { rideToday, setRide } from '../services/ride.service.js';
+import { SAME_HOME_M, lastHomePoint, moveHome, notifyAdminsOfRequest, openMonths } from '../services/subscription.service.js';
+import { reportLate, rideToday, setRide } from '../services/ride.service.js';
 import { ensureTripsForDate } from '../services/trip.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { publicBus, publicDriver, publicRoute, stopsInclude } from '../utils/serializers.js';
@@ -151,6 +151,40 @@ router.get('/children/:id/history', paramId(), async (req, res) => {
   });
 });
 
+/** The family moved house: a new pick-up point for the child's current subscriptions. */
+router.post(
+  '/children/:id/move',
+  paramId(),
+  validate(
+    z.object({
+      pickupLat: latitude,
+      pickupLng: longitude,
+      pickupAddress: z.string().trim().max(160).optional().default(''),
+      movedHouse: z.literal(true, { message: 'Confirm that you moved house' }),
+    }),
+  ),
+  async (req, res) => {
+    const student = await ownChild(req);
+    const point = { lat: req.body.pickupLat, lng: req.body.pickupLng };
+    const schools = await prisma.route.findMany({ where: { isActive: true }, select: { destination: true } });
+    if (schools.length && !schools.some((r) => haversine(r.destination, point) <= MAX_SCHOOL_DISTANCE_M)) {
+      throw badRequest('This point is too far from the school. Check the pick-up point on the map.');
+    }
+    const previous = await lastHomePoint(student.id);
+    if (previous && haversine(previous, point) <= SAME_HOME_M) throw badRequest('This is the same place as the current pick-up point.');
+    const updated = await moveHome({ student, point, address: req.body.pickupAddress, actor: req.user });
+    await auditReq(req, 'subscription.move', { entityType: 'student', entityId: student.id, summary: `New pick-up point for ${student.fullName} (moved house)` });
+    res.json({ ok: true, updated });
+  },
+);
+
+/** "My child is a few minutes late, please wait" (morning trip). */
+router.post('/children/:id/late', paramId(), validate(z.object({ minutes: z.number().int() })), async (req, res) => {
+  const student = await ownChild(req);
+  await ensureTripsForDate();
+  res.json(await reportLate({ student, minutes: req.body.minutes, actor: req.user }));
+});
+
 /** The parent says their child is (absent=false) or is not (absent=true) taking today's trip. */
 router.post(
   '/children/:id/ride',
@@ -161,6 +195,7 @@ router.post(
     const student = await prisma.student.findUnique({ where: { id: req.params.id }, include: { parents: { select: { id: true } } } });
     const subscribed = await prisma.subscription.findFirst({ where: { studentId: student.id, month: monthKey(), status: 'approved' }, select: { id: true } });
     if (!subscribed) throw badRequest('Your child has no confirmed bus subscription this month.');
+    await ensureTripsForDate();
     res.json(await setRide({ student, direction: req.body.direction, absent: req.body.absent, actor: req.user }));
   },
 );
@@ -235,10 +270,12 @@ router.post(
       pickupLat: latitude,
       pickupLng: longitude,
       pickupAddress: z.string().trim().max(160).optional().default(''),
+      // A different pick-up point than before is only accepted when the family moved house.
+      movedHouse: z.boolean().optional().default(false),
     }),
   ),
   async (req, res) => {
-    const { studentId, month, note, phone, pickupLat, pickupLng, pickupAddress } = req.body;
+    const { studentId, month, note, phone, pickupLat, pickupLng, pickupAddress, movedHouse } = req.body;
     if (!openMonths().includes(month)) throw badRequest('You can ask for the current month or the next one.');
     const schools = await prisma.route.findMany({ where: { isActive: true }, select: { destination: true } });
     const point = { lat: pickupLat, lng: pickupLng };
@@ -251,6 +288,11 @@ router.post(
     });
     if (!student) throw notFound('Child not found.');
 
+    const previous = await lastHomePoint(studentId);
+    const moved = previous && haversine(previous, point) > SAME_HOME_M;
+    if (moved && !movedHouse) {
+      throw badRequest('The pick-up point can only change when you move house. Tick "We moved house" to use a new address.');
+    }
     const existing = await prisma.subscription.findUnique({ where: { studentId_month: { studentId, month } } });
     if (existing && ['pending', 'approved'].includes(existing.status)) {
       throw conflict(existing.status === 'approved' ? 'This month is already confirmed.' : 'A request for this month is already waiting for the school.');
@@ -278,6 +320,11 @@ router.post(
     });
     // The number becomes the parent's contact number if their profile has none.
     if (!req.user.phone) await prisma.user.update({ where: { id: req.user.id }, data: { phone } });
+    // A move applies to the child's other current subscriptions too (and the route follows).
+    if (moved) {
+      const child = await prisma.student.findUnique({ where: { id: studentId } });
+      await moveHome({ student: child, point, address: pickupAddress, actor: req.user }).catch(() => {});
+    }
     await notifyAdminsOfRequest(subscription, student, req.user);
     res.status(201).json({ subscription });
   },

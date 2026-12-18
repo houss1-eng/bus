@@ -345,6 +345,9 @@ model RideNotice {
   reportedBy     User?         @relation("RideNoticeReporter", fields: [reportedById], references: [id], onDelete: SetNull)
   reportedAt     DateTime?
   reminderSentAt DateTime?
+  // Set by a parent on the morning trip: "my child is a few minutes late, please wait"
+  lateMinutes    Int           @default(0)
+  lateAt         DateTime?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 

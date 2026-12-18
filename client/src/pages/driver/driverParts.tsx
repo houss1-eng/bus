@@ -39,9 +39,12 @@ export function StudentRow({
   context,
   onAction,
   disabled,
+  late,
 }: {
   student: DriverStudent;
   status: StudentTripStatus | undefined;
+  /** The parents said the child is a few minutes late (morning trip) */
+  late?: { minutes: number; at: string };
   direction: Direction;
   /** "stop": boarding/leaving at this stop · "school": the school waypoint */
   context: 'stop' | 'school';
@@ -65,6 +68,11 @@ export function StudentRow({
           {status?.pickupTime && action !== 'absent' ? ` · on board ${formatTime(status.pickupTime)}` : ''}
           {status?.dropoffTime ? ` · off ${formatTime(status.dropoffTime)}` : ''}
         </p>
+        {late && action === 'waiting' && (
+          <p className="mt-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+            ⏱️ About {late.minutes} min late · parents told you at {formatTime(late.at)}
+          </p>
+        )}
       </div>
       <div className="ml-auto flex shrink-0 gap-2">
         {boardsHere && action === 'waiting' && (

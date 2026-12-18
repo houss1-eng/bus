@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import L from 'leaflet';
-import { Marker, Polyline, Tooltip } from 'react-leaflet';
+import { Marker, Tooltip } from 'react-leaflet';
 import { ArrowDown, ArrowLeft, ArrowUp, Clock, Crosshair, Maximize2, Plus, Save, School, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorState } from '@/components/common/EmptyState';
@@ -368,12 +368,6 @@ function RouteEditor({ id }: { id: string }) {
           <MapRef onReady={setMap} />
           <MapClick onClick={onMapClick} />
           <FitBounds points={linePoints} fitKey={`init:${id}`} />
-          {linePoints.length > 1 && (
-            <>
-              <Polyline positions={linePoints} pathOptions={{ color: '#ffffff', weight: 8, opacity: 0.85, lineCap: 'round', lineJoin: 'round' }} interactive={false} />
-              <Polyline positions={linePoints} pathOptions={{ color: draft.color, weight: 4, dashArray: '8 8', lineCap: 'round', lineJoin: 'round' }} interactive={false} />
-            </>
-          )}
           {draft.destination && (
             <Marker
               position={[draft.destination.lat, draft.destination.lng]}

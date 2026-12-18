@@ -11,7 +11,7 @@ import { UserAvatar } from '@/components/common/UserAvatar';
 import { AnimatedBusMarker } from '@/components/map/AnimatedBusMarker';
 import { BaseMap, FitBounds, MapRef } from '@/components/map/BaseMap';
 import { MapButton } from '@/components/map/MapOverlay';
-import { RoutePath, WaypointMarkers } from '@/components/map/RouteLayers';
+import { WaypointMarkers } from '@/components/map/RouteLayers';
 import { TripTimeline } from '@/components/trip/TripTimeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -114,17 +114,6 @@ export default function LiveMonitorPage() {
     <div className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
       <div className="relative h-[55dvh] shrink-0 lg:h-auto lg:flex-1">
         <BaseMap zoom={13}>
-          {entries.map((e) =>
-            e.plan ? (
-              <RoutePath
-                key={`path-${e.bus.id}`}
-                plan={e.plan}
-                along={e.activeTrip ? liveByBus[e.bus.id]?.progress.distanceAlong : undefined}
-                color={e.route?.color}
-                dimmed={Boolean(selected && selected.bus.id !== e.bus.id)}
-              />
-            ) : null,
-          )}
           {selected?.plan && (
             <WaypointMarkers
               plan={selected.plan}

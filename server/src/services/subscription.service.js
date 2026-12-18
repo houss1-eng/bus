@@ -4,7 +4,9 @@
  * who rides their bus that month.
  */
 import { prisma } from '../config/db.js';
+import { badRequest } from '../utils/errors.js';
 import { monthKey, monthLabel, nextMonthKey } from '../utils/time.js';
+import { rebuildFlexibleRoute } from './flexRoute.service.js';
 import { sendNotifications } from './notification.service.js';
 
 /**
@@ -95,4 +97,57 @@ export async function notifyDecision(subscription, student, { status, note = '' 
     busId: bus.id,
     data,
   });
+}
+
+/** Two points closer than this are the same home (GPS and map taps are never exact). */
+export const SAME_HOME_M = 80;
+
+/** The last pick-up point a parent gave for a child, if any. */
+export async function lastHomePoint(studentId) {
+  const sub = await prisma.subscription.findFirst({
+    where: { studentId, pickupLat: { not: null }, pickupLng: { not: null } },
+    orderBy: [{ month: 'desc' }, { updatedAt: 'desc' }],
+    select: { pickupLat: true, pickupLng: true, pickupAddress: true },
+  });
+  return sub ? { lat: sub.pickupLat, lng: sub.pickupLng, address: sub.pickupAddress } : null;
+}
+
+/**
+ * The family moved house: the new pick-up point replaces the old one on the child's waiting and
+ * confirmed subscriptions from this month on. A flexible route is rebuilt (unless one of its
+ * trips is running: then before the next trip); the driver and the administrators are told.
+ */
+export async function moveHome({ student, point, address, actor }) {
+  const { count } = await prisma.subscription.updateMany({
+    where: { studentId: student.id, status: { in: ['pending', 'approved'] }, month: { gte: monthKey() } },
+    data: { pickupLat: point.lat, pickupLng: point.lng, pickupAddress: address },
+  });
+  if (!count) throw badRequest('Your child has no current bus subscription to update. Ask for the bus with the new address instead.');
+  if (student.routeId) await rebuildFlexibleRoute(student.routeId);
+
+  const label = address ? ` (${address})` : '';
+  const route = student.routeId
+    ? await prisma.route.findUnique({ where: { id: student.routeId }, select: { name: true, flexible: true, assignedBus: { select: { id: true, driverId: true } } } })
+    : null;
+  if (route?.assignedBus?.driverId) {
+    await sendNotifications([route.assignedBus.driverId], {
+      type: 'home_moved',
+      title: `${student.fullName} moved house`,
+      message: `📍 ${student.fullName}'s family moved: new pick-up point${label}.${route.flexible ? ' The route has been updated.' : ''}`,
+      busId: route.assignedBus.id,
+    });
+  }
+  const admins = await prisma.user.findMany({ where: { role: 'admin', isActive: true }, select: { id: true } });
+  await sendNotifications(
+    admins.map((a) => a.id),
+    {
+      type: 'home_moved',
+      title: `${student.fullName} moved house`,
+      message: `📍 ${actor.fullName} gave a new pick-up point for ${student.fullName}${label}.${
+        route && !route.flexible ? ` ${route.name} is a fixed route: choose the child's new stop on the Students page.` : ''
+      }`,
+      studentId: student.id,
+    },
+  );
+  return count;
 }

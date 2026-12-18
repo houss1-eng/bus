@@ -14,7 +14,7 @@ import { Page } from '@/components/layout/AppShell';
 import { AnimatedBusMarker } from '@/components/map/AnimatedBusMarker';
 import { BaseMap, FitBounds } from '@/components/map/BaseMap';
 import { busIcon } from '@/components/map/icons';
-import { RoutePath, WaypointMarkers } from '@/components/map/RouteLayers';
+import { WaypointMarkers } from '@/components/map/RouteLayers';
 import { TripTimeline } from '@/components/trip/TripTimeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -329,7 +329,6 @@ function TripMap({ trip, plan, trace, live }: { trip: TripDetail['trip']; plan: 
       <div className="relative h-[420px]">
         <BaseMap zoom={13}>
           <FitBounds points={fitPoints} fitKey={`${trip.id}:${fitPoints.length > 0}`} />
-          {plan && <RoutePath plan={plan} color={trip.route?.color} dimmed={positions.length > 1} />}
           {plan && <WaypointMarkers plan={plan} reachedKeys={reached} color={trip.route?.color} />}
           {positions.length > 1 && (
             <>

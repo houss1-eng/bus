@@ -6,9 +6,10 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { EmptyState, ErrorState } from '@/components/common/EmptyState';
 import { ModeBadge, TripStatusBadge } from '@/components/common/StatusBadges';
 import { Page } from '@/components/layout/AppShell';
+import { useNotifications } from '@/contexts/NotificationsContext';
 import { AnimatedBusMarker } from '@/components/map/AnimatedBusMarker';
 import { BaseMap, FitBounds, FollowPosition } from '@/components/map/BaseMap';
-import { RoutePath, WaypointMarkers } from '@/components/map/RouteLayers';
+import { WaypointMarkers } from '@/components/map/RouteLayers';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -84,6 +85,10 @@ function DriverReady({ data }: { data: DriverOverview }) {
   const route = data.route;
   const refresh = () => queryClient.invalidateQueries({ queryKey: DRIVER_OVERVIEW_KEY });
   useBusTracking(bus.id, null, { onTripUpdate: refresh, onRouteUpdate: refresh });
+  const { unreadCount } = useNotifications();
+  useEffect(() => {
+    queryClient.invalidateQueries({ queryKey: DRIVER_OVERVIEW_KEY });
+  }, [unreadCount, queryClient]);
 
   const nextScheduled = data.todayTrips.find((t) => t.status === 'scheduled');
   const defaultDirection: Direction = nextScheduled?.direction ?? (new Date().getHours() < 12 ? 'morning' : 'afternoon');
@@ -191,7 +196,6 @@ function DriverReady({ data }: { data: DriverOverview }) {
             <Card className="overflow-hidden">
               <div className="h-72">
                 <BaseMap>
-                  <RoutePath plan={plan} color={route.color} />
                   <WaypointMarkers plan={plan} color={route.color} />
                   <FitBounds points={plan.path} fitKey={`${route.id}:${defaultDirection}`} padding={30} />
                 </BaseMap>
@@ -228,8 +232,9 @@ function DriverReady({ data }: { data: DriverOverview }) {
                             <span className="line-through">{s.fullName}</span> · not riding
                           </Badge>
                         ) : (
-                          <Badge key={s.id} variant="secondary">
+                          <Badge key={s.id} variant={data.lateToday?.[s.id] && defaultDirection === 'morning' ? 'warning' : 'secondary'}>
                             {s.fullName}
+                            {data.lateToday?.[s.id] && defaultDirection === 'morning' && ` · ⏱️ ${data.lateToday[s.id].minutes} min late`}
                           </Badge>
                         ),
                       )}
@@ -305,6 +310,11 @@ function ActiveTrip({ data }: { data: DriverOverview }) {
   const [endOpen, setEndOpen] = useState(false);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: DRIVER_OVERVIEW_KEY });
+  // "Not riding" and "running late" from parents arrive as notifications: reload the list.
+  const { unreadCount } = useNotifications();
+  useEffect(() => {
+    queryClient.invalidateQueries({ queryKey: DRIVER_OVERVIEW_KEY });
+  }, [unreadCount, queryClient]);
   const { live } = useBusTracking(bus.id, trip.snapshot, {
     onTripUpdate: (t) => {
       if (t.id === trip.id && t.status !== 'in_progress') toast.success('Trip completed. Well done! 👏');
@@ -440,7 +450,6 @@ function ActiveTrip({ data }: { data: DriverOverview }) {
       {/* Map */}
       <div className="relative h-[38dvh] min-h-[260px] shrink-0 lg:h-auto lg:flex-1">
         <BaseMap>
-          {plan && <RoutePath plan={plan} along={progress?.distanceAlong} color={route?.color} />}
           {plan && <WaypointMarkers plan={plan} reachedKeys={reached} color={route?.color} />}
           {position && <AnimatedBusMarker position={position} heading={position.heading} state={moving ? 'moving' : 'idle'} label={bus.registrationNumber} demo={trip.mode === 'demo'} />}
           {plan && <FitBounds points={plan.path} fitKey={trip.id} />}
@@ -549,6 +558,7 @@ function ActiveTrip({ data }: { data: DriverOverview }) {
                             key={s.id}
                             student={s}
                             status={statusById.get(s.id)}
+                            late={trip.direction === 'morning' ? data.lateToday?.[s.id] : undefined}
                             direction={trip.direction}
                             context={wp.type === 'school' ? 'school' : 'stop'}
                             onAction={onAction(s.id)}
@@ -574,7 +584,15 @@ function ActiveTrip({ data }: { data: DriverOverview }) {
                 <p className="mb-2 px-1 font-bold">Without a stop</p>
                 <div className="space-y-2">
                   {unassigned.map((s) => (
-                    <StudentRow key={s.id} student={s} status={statusById.get(s.id)} direction={trip.direction} context="stop" onAction={onAction(s.id)} />
+                    <StudentRow
+                      key={s.id}
+                      student={s}
+                      status={statusById.get(s.id)}
+                      late={trip.direction === 'morning' ? data.lateToday?.[s.id] : undefined}
+                      direction={trip.direction}
+                      context="stop"
+                      onAction={onAction(s.id)}
+                    />
                   ))}
                 </div>
               </section>

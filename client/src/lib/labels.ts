@@ -61,6 +61,8 @@ export const NOTIFICATION_TYPE: Record<string, { icon: string; tint: string; lab
   ride_reminder: { icon: '⏰', tint: 'bg-sun/30', label: 'Bus reminder' },
   ride_absence: { icon: '🚫', tint: 'bg-red-100 dark:bg-red-500/15', label: 'Not riding today' },
   ride_back: { icon: '✅', tint: 'bg-green-100 dark:bg-green-500/15', label: 'Riding again' },
+  ride_late: { icon: '⏱️', tint: 'bg-amber-100 dark:bg-amber-500/15', label: 'Running late' },
+  home_moved: { icon: '📍', tint: 'bg-sky/15', label: 'New pick-up point' },
 };
 
 export const SUBSCRIPTION_STATUS: Record<SubscriptionStatus, { label: string; variant: BadgeVariant }> = {
