@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { advisoryLock, prisma } from '../config/db.js';
 import { stopsInclude } from '../utils/serializers.js';
 import { env } from '../config/env.js';
 import { subscribedIn } from './subscription.service.js';
@@ -44,10 +44,11 @@ export function emitTripUpdate(trip) {
 /** Creates the day's morning & afternoon trips for every route that has a bus and a driver. */
 export function ensureTripsForDate(key = dateKey()) {
   // A transaction-scoped advisory lock: several server instances (serverless) may run this
-  // at the same moment, and only one of them may create the day's trips.
+  // at the same moment, and only one of them may create the day's trips. If another instance
+  // keeps the lock too long, it is doing the work: this one carries on.
   return prisma.$transaction(
     async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(4207311)`;
+      if (!(await advisoryLock(tx, 'trips-for-date'))) return 0;
       return createTripsForDate(tx, key);
     },
     { timeout: 30000, maxWait: 30000 },

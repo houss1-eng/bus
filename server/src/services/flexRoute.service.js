@@ -8,7 +8,7 @@
  */
 import crypto from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { prisma } from '../config/db.js';
+import { advisoryLock, prisma } from '../config/db.js';
 import { haversine } from '../utils/geo.js';
 import { logger } from '../utils/logger.js';
 import { hmToMinutes, monthKey } from '../utils/time.js';
@@ -72,8 +72,8 @@ async function confirmedHomes(tx, routeId, month) {
 export async function rebuildFlexibleRoute(routeId, month = monthKey()) {
   const result = await prisma.$transaction(
     async (tx) => {
-      // One rebuild of a route at a time, even across server instances.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`flex-route:${routeId}`}))`;
+      // One rebuild of a route at a time, even across server instances (busy: the next trigger does it).
+      if (!(await advisoryLock(tx, `flex-route:${routeId}`))) return null;
       const route = await tx.route.findUnique({ where: { id: routeId }, include: { stops: true } });
       if (!route?.flexible) return null;
       if (await tx.trip.findFirst({ where: { routeId, status: 'in_progress' }, select: { id: true } })) return null;

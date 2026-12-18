@@ -69,3 +69,22 @@ export function runMigrations() {
   const applied = (result.stdout ?? '').match(/Applying migration/g)?.length ?? 0;
   logger.info(applied ? `Applied ${applied} database migration(s)` : 'Database schema is up to date');
 }
+
+/**
+ * Takes a transaction-scoped advisory lock (one server instance at a time) without hanging.
+ * On a serverless host an instance can be frozen in the middle of a transaction: its lock would
+ * then stay taken, and every other instance would wait, until the database drops the connection.
+ * So the transaction is ended by the database after 15 s of silence, and waiting for the lock
+ * gives up after `waitMs`. Returns false when another instance still holds the lock.
+ */
+export async function advisoryLock(tx, key, waitMs = 10000) {
+  await tx.$executeRawUnsafe(`SET LOCAL idle_in_transaction_session_timeout = '15s'`);
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${Math.max(100, Math.round(waitMs))}ms'`);
+  try {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+    return true;
+  } catch (err) {
+    if (/55P03|lock timeout/i.test(`${JSON.stringify(err?.meta ?? {})} ${err?.message ?? ''}`)) return false;
+    throw err;
+  }
+}
